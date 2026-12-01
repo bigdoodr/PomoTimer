@@ -17,6 +17,13 @@ struct SetupView: View {
     @AppStorage("dismissedResumeID") private var dismissedResumeID: String = ""
     @AppStorage("hasSeenSettingsTip") private var hasSeenSettingsTip = false
     @State private var showSettingsTip = false
+    /// Whether the Resume card lists every open commitment or just the first few.
+    @State private var showAllCommitments = false
+    /// Same collapse behavior for the parked list.
+    @State private var showAllParked = false
+
+    /// Open commitments shown before the rest collapse behind "N more".
+    private let collapsedCommitmentCount = 3
 
     private let durationOptions: [(label: String, minutes: Int)] = [
         ("15 min",              15),
@@ -92,8 +99,12 @@ struct SetupView: View {
                 // Shows the last session's resume lines (until dismissed) plus
                 // any open commitments (until checked off).
                 let resume = store.resumeItem.flatMap { $0.id == dismissedResumeID ? nil : $0 }
-                if resume != nil || !store.openCommitments.isEmpty {
-                    resumeCard(resume, commitments: store.openCommitments)
+                if resume != nil || !store.openCommitments.isEmpty || !store.parkedItems.isEmpty {
+                    resumeCard(
+                        resume,
+                        commitments: store.openCommitments,
+                        parked: store.parkedItems
+                    )
                 }
 
                 // Intention (optional)
@@ -112,6 +123,9 @@ struct SetupView: View {
                 // CTA
                 if store.hasConfiguredStorage {
                     Button {
+                        // Park the Resume item if this is a different task,
+                        // or pick up a parked one, before the session starts.
+                        store.handleSessionStart(intention: intention, resume: resume)
                         vm.beginFocusSession(
                             focusMinutes: selectedMinutes,
                             intention: intention.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -191,7 +205,9 @@ struct SetupView: View {
     /// `item` is the last session's resume info (nil once dismissed); the X
     /// dismisses only that part. `commitments` are open items that stay until
     /// the user checks them off, so a dismissed card never hides a promise.
-    private func resumeCard(_ item: ResumeItem?, commitments: [Commitment]) -> some View {
+    private func resumeCard(
+        _ item: ResumeItem?, commitments: [Commitment], parked: [ParkedItem]
+    ) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Label("Resume", systemImage: "arrow.uturn.forward")
@@ -205,6 +221,8 @@ struct SetupView: View {
                         Image(systemName: "xmark")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Dismiss where you left off")
@@ -221,12 +239,56 @@ struct SetupView: View {
             }
 
             if !commitments.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
+                let visible = showAllCommitments
+                    ? commitments
+                    : Array(commitments.prefix(collapsedCommitmentCount))
+                let hiddenCount = commitments.count - visible.count
+                VStack(alignment: .leading, spacing: 0) {
                     Text("You\u{2019}re tasked to")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    ForEach(commitments) { commitment in
+                        .padding(.bottom, 2)
+                    ForEach(visible) { commitment in
                         commitmentRow(commitment)
+                    }
+                    if commitments.count > collapsedCommitmentCount {
+                        Button {
+                            withAnimation { showAllCommitments.toggle() }
+                        } label: {
+                            Text(showAllCommitments ? "Show less" : "\(hiddenCount) more")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color.pomoIndigo)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            if !parked.isEmpty {
+                let visible = showAllParked
+                    ? parked
+                    : Array(parked.prefix(collapsedCommitmentCount))
+                let hiddenCount = parked.count - visible.count
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Parked for later")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.bottom, 2)
+                    ForEach(visible) { parkedRow($0) }
+                    if parked.count > collapsedCommitmentCount {
+                        Button {
+                            withAnimation { showAllParked.toggle() }
+                        } label: {
+                            Text(showAllParked ? "Show less" : "\(hiddenCount) more")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color.pomoIndigo)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -249,16 +311,69 @@ struct SetupView: View {
         .background(Color.pomoSurface, in: RoundedRectangle(cornerRadius: 14))
         .padding(.horizontal, 4)
         .animation(.easeInOut(duration: 0.2), value: commitments)
+        .animation(.easeInOut(duration: 0.2), value: parked)
     }
 
-    /// One open commitment with a checkbox; tapping it checks the item off.
+    /// One parked thread. Tapping the text resumes it (copies it into the
+    /// intention field; starting the session removes it from the list); the
+    /// X discards it. Both targets are padded to 44 pt.
+    private func parkedRow(_ item: ParkedItem) -> some View {
+        HStack(alignment: .center, spacing: 0) {
+            Button {
+                intention = item.pickUpText
+            } label: {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.pickUpText)
+                        .font(.subheadline.weight(.medium))
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    // Show the intention underneath when the next step leads.
+                    if !item.nextStep.isEmpty && !item.intention.isEmpty {
+                        Text(item.intention)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(item.pickUpText)
+            .accessibilityHint("Uses this as your intention")
+
+            Button {
+                store.removeParked(id: item.id)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove parked item: \(item.pickUpText)")
+        }
+    }
+
+    /// One open commitment. Only the checkbox completes it; tapping the text
+    /// copies it into the intention field, like "Pick up here". Both targets
+    /// are padded to the 44 pt minimum.
     private func commitmentRow(_ commitment: Commitment) -> some View {
-        Button {
-            store.completeCommitment(id: commitment.id)
-        } label: {
-            HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .center, spacing: 0) {
+            Button {
+                store.completeCommitment(id: commitment.id)
+            } label: {
                 Image(systemName: "circle")
                     .foregroundStyle(Color.pomoIndigo)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Mark done: \(commitment.text)")
+
+            Button {
+                intention = commitment.text
+            } label: {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(commitment.text)
                         .font(.subheadline.weight(.medium))
@@ -270,12 +385,13 @@ struct SetupView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityLabel(commitment.text)
+            .accessibilityHint("Uses this as your intention")
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(commitment.text). Tap to mark done.")
     }
 
     private func resumeLine(title: String, text: String) -> some View {

@@ -65,6 +65,52 @@ struct Commitment: Codable, Identifiable, Equatable {
     }
 }
 
+/// An unfinished thread set aside when the user started an unrelated task, so
+/// the Resume card's "where you left off" lines aren't lost. Stored in
+/// `parked.json` next to `recaps.json` (never touched by archiving).
+struct ParkedItem: Codable, Identifiable, Equatable {
+    var id: UUID = UUID()
+    var nextStep: String
+    var intention: String
+    var parkedAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case nextStep  = "next_step"
+        case intention
+        case parkedAt  = "parked_at"
+    }
+
+    init(nextStep: String, intention: String, parkedAt: Date = Date()) {
+        self.nextStep = nextStep
+        self.intention = intention
+        self.parkedAt = parkedAt
+    }
+
+    /// Missing keys fall back to safe defaults so the file stays forward-compatible.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id        = (try? c.decode(UUID.self, forKey: .id)) ?? UUID()
+        nextStep  = (try? c.decode(String.self, forKey: .nextStep)) ?? ""
+        intention = (try? c.decode(String.self, forKey: .intention)) ?? ""
+        parkedAt  = (try? c.decode(Date.self, forKey: .parkedAt)) ?? Date()
+    }
+
+    /// Text used to resume this item: the next step, else the intention.
+    var pickUpText: String { nextStep.isEmpty ? intention : nextStep }
+
+    /// True when `text` (an intention the user typed) refers to this item.
+    func matches(_ text: String) -> Bool {
+        let t = Self.normalized(text)
+        guard !t.isEmpty else { return false }
+        return t == Self.normalized(nextStep) || t == Self.normalized(intention)
+    }
+
+    static func normalized(_ s: String) -> String {
+        s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+}
+
 /// Persists session data as a JSON array of PomodoroSession objects.
 ///
 /// The user must choose a destination folder in Settings before any session
@@ -94,6 +140,8 @@ final class SessionStore: ObservableObject {
     @Published private(set) var persistedResume: ResumeItem?
     /// All commitments, open and completed, oldest first.
     @Published private(set) var commitments: [Commitment] = []
+    /// Unfinished threads set aside for later, newest first.
+    @Published private(set) var parkedItems: [ParkedItem] = []
 
     /// Commitments still waiting to be checked off; they carry forward across
     /// days and across archives of `recaps.json`.
@@ -154,6 +202,7 @@ final class SessionStore: ObservableObject {
 
         loadResume()
         loadCommitments()
+        loadParked()
 
         do {
             let data = try Data(contentsOf: url)
@@ -435,6 +484,70 @@ final class SessionStore: ObservableObject {
             try encoder.encode(commitments).write(to: url, options: .atomicWrite)
         } catch {
             print("[SessionStore] Commitments save failed: \(error)")
+        }
+    }
+
+    // MARK: - Parked items (parked.json, next to recaps.json)
+
+    private var parkedURL: URL? {
+        recapsURL?.deletingLastPathComponent().appendingPathComponent("parked.json")
+    }
+
+    private func loadParked() {
+        guard let url = parkedURL,
+              let data = try? Data(contentsOf: url) else {
+            parkedItems = []   // no file in this folder yet (or the folder changed)
+            return
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        parkedItems = (try? decoder.decode([ParkedItem].self, from: data)) ?? []
+    }
+
+    /// Called as a session starts from Setup. Starting a parked item picks it
+    /// up (removes it from the list); starting something unrelated to the
+    /// current Resume item parks that item instead of letting it be replaced.
+    /// A blank intention changes nothing — there's no way to tell if it's a switch.
+    func handleSessionStart(intention: String, resume: ResumeItem?) {
+        guard !ParkedItem.normalized(intention).isEmpty else { return }
+        var changed = false
+
+        if parkedItems.contains(where: { $0.matches(intention) }) {
+            parkedItems.removeAll { $0.matches(intention) }
+            changed = true
+        }
+
+        if let resume, !resume.isEmpty {
+            let candidate = ParkedItem(
+                nextStep: resume.nextStep, intention: resume.unfinishedIntention
+            )
+            let continuing = candidate.matches(intention)
+            let alreadyParked = parkedItems.contains {
+                $0.nextStep == candidate.nextStep && $0.intention == candidate.intention
+            }
+            if !continuing && !alreadyParked {
+                parkedItems.insert(candidate, at: 0)
+                changed = true
+            }
+        }
+
+        if changed { persistParked() }
+    }
+
+    func removeParked(id: UUID) {
+        parkedItems.removeAll { $0.id == id }
+        persistParked()
+    }
+
+    private func persistParked() {
+        guard let url = parkedURL else { return }
+        do {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            encoder.dateEncodingStrategy = .iso8601
+            try encoder.encode(parkedItems).write(to: url, options: .atomicWrite)
+        } catch {
+            print("[SessionStore] Parked save failed: \(error)")
         }
     }
 

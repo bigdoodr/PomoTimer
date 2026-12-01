@@ -36,14 +36,15 @@ struct CommitmentQuickAddView: View {
                 }
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(secondary)
+                .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
 
             if expanded {
-                field("What did you promise to do?", text: $text)
+                field("The task, e.g. Send the budget draft", text: $text)
                     .onSubmit(commit)
-                field("Who or what for? (optional)", text: $person)
+                field("For (optional): a person or project", text: $person)
                     .onSubmit(commit)
 
                 Button(action: commit) {
@@ -66,6 +67,10 @@ struct CommitmentQuickAddView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: expanded)
+        // Once the next item is being typed, the old confirmation is just clutter.
+        .onChange(of: text) { _, newValue in
+            if !newValue.isEmpty { addedThisVisit = [] }
+        }
         .onDisappear(perform: commit)
     }
 
