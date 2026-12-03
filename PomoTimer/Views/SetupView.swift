@@ -99,11 +99,13 @@ struct SetupView: View {
                 // Shows the last session's resume lines (until dismissed) plus
                 // any open commitments (until checked off).
                 let resume = store.resumeItem.flatMap { $0.id == dismissedResumeID ? nil : $0 }
-                if resume != nil || !store.openCommitments.isEmpty || !store.parkedItems.isEmpty {
+                if resume != nil || !store.openCommitments.isEmpty
+                    || !store.parkedItems.isEmpty || store.tomorrowNote != nil {
                     resumeCard(
                         resume,
                         commitments: store.openCommitments,
-                        parked: store.parkedItems
+                        parked: store.parkedItems,
+                        note: store.tomorrowNote
                     )
                 }
 
@@ -206,7 +208,8 @@ struct SetupView: View {
     /// dismisses only that part. `commitments` are open items that stay until
     /// the user checks them off, so a dismissed card never hides a promise.
     private func resumeCard(
-        _ item: ResumeItem?, commitments: [Commitment], parked: [ParkedItem]
+        _ item: ResumeItem?, commitments: [Commitment], parked: [ParkedItem],
+        note: TomorrowNote?
     ) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -226,6 +229,24 @@ struct SetupView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Dismiss where you left off")
+                }
+            }
+
+            // Leads the card: the note left on the last summary screen.
+            if let note {
+                HStack(alignment: .center, spacing: 0) {
+                    resumeLine(title: "Don\u{2019}t forget", text: note.text)
+                    Button {
+                        withAnimation { store.clearTomorrowNote() }
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Dismiss note: \(note.text)")
                 }
             }
 

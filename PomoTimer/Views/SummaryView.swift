@@ -12,6 +12,8 @@ struct SummaryView: View {
 
     @State private var showShareSheet = false
     @State private var icsURLsToShare: [URL] = []
+    @State private var tomorrowText = ""
+    @FocusState private var tomorrowFocused: Bool
 
     var body: some View {
         GeometryReader { proxy in
@@ -70,6 +72,9 @@ struct SummaryView: View {
                 // Commitments ("I'm tasked to…")
                 CommitmentQuickAddView(store: store)
 
+                // Note for tomorrow's Resume card
+                tomorrowNoteField
+
                 // Export ICS files for Outlook
                 Button {
                     exportICSFiles()
@@ -108,6 +113,40 @@ struct SummaryView: View {
         .sheet(isPresented: $showShareSheet) {
             ShareSheet(items: icsURLsToShare)
         }
+        .onAppear {
+            // Coming back to the summary the same day shows what was written.
+            if let note = store.tomorrowNote,
+               Calendar.current.isDateInToday(note.createdAt) {
+                tomorrowText = note.text
+            }
+        }
+        // Saved on return/focus loss and when leaving, so tapping Start Fresh
+        // never drops what was typed.
+        .onDisappear { store.setTomorrowNote(tomorrowText) }
+    }
+
+    // MARK: - Tomorrow note
+
+    private var tomorrowNoteField: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Anything you\u{2019}ll forget by tomorrow?", systemImage: "moon.stars")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            TextField("Optional \u{2014} shows on your next Resume card",
+                      text: $tomorrowText, axis: .vertical)
+                .lineLimit(1...3)
+                .focused($tomorrowFocused)
+                .textFieldStyle(.plain)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(Color.pomoSurface, in: RoundedRectangle(cornerRadius: 10))
+                .onSubmit { store.setTomorrowNote(tomorrowText) }
+                .onChange(of: tomorrowFocused) { _, focused in
+                    if !focused { store.setTomorrowNote(tomorrowText) }
+                }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - Private

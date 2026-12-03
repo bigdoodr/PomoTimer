@@ -111,6 +111,31 @@ struct ParkedItem: Codable, Identifiable, Equatable {
     }
 }
 
+/// The optional "Anything you'll forget by tomorrow?" note written on the
+/// summary screen. Stored in `tomorrow.json` next to `recaps.json`; it leads
+/// the Resume card until the user dismisses it or writes a newer one.
+struct TomorrowNote: Codable, Equatable {
+    var text: String
+    var createdAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case text
+        case createdAt = "created_at"
+    }
+
+    init(text: String, createdAt: Date = Date()) {
+        self.text = text
+        self.createdAt = createdAt
+    }
+
+    /// Missing keys fall back to safe defaults so the file stays forward-compatible.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        text      = (try? c.decode(String.self, forKey: .text)) ?? ""
+        createdAt = (try? c.decode(Date.self, forKey: .createdAt)) ?? Date()
+    }
+}
+
 /// Persists session data as a JSON array of PomodoroSession objects.
 ///
 /// The user must choose a destination folder in Settings before any session
@@ -142,6 +167,8 @@ final class SessionStore: ObservableObject {
     @Published private(set) var commitments: [Commitment] = []
     /// Unfinished threads set aside for later, newest first.
     @Published private(set) var parkedItems: [ParkedItem] = []
+    /// The note left for the next day, if any.
+    @Published private(set) var tomorrowNote: TomorrowNote?
 
     /// Commitments still waiting to be checked off; they carry forward across
     /// days and across archives of `recaps.json`.
@@ -164,6 +191,11 @@ final class SessionStore: ObservableObject {
     static let customICSDirectoryKey       = "customICSDirectoryPath"
     static let customJSONBookmarkKey       = "customJSONDirectoryBookmark"
     static let customICSBookmarkKey        = "customICSDirectoryBookmark"
+
+    // Daily Markdown note (off by default)
+    static let dailyNoteEnabledKey         = "dailyNoteEnabled"
+    static let customDailyDirectoryKey     = "customDailyDirectoryPath"
+    static let customDailyBookmarkKey      = "customDailyDirectoryBookmark"
 
     // Automatic rollover settings
     static let autoRolloverModeKey         = "autoRolloverMode"        // RolloverMode.rawValue
@@ -189,6 +221,7 @@ final class SessionStore: ObservableObject {
 
     private var jsonScopedURL: URL?
     private var icsScopedURL: URL?
+    private var dailyScopedURL: URL?
 
     // MARK: - Init
 
@@ -203,6 +236,7 @@ final class SessionStore: ObservableObject {
         loadResume()
         loadCommitments()
         loadParked()
+        loadTomorrowNote()
 
         do {
             let data = try Data(contentsOf: url)
@@ -226,6 +260,7 @@ final class SessionStore: ObservableObject {
         sessions.append(session)
         await persist()
         persistResume(for: session)
+        writeDailyNote(for: session.date)
     }
 
     func deleteSession(id: UUID) async {
@@ -326,6 +361,57 @@ final class SessionStore: ObservableObject {
             .deletingLastPathComponent()
             .appendingPathComponent("sessions") else { return nil }
         return ensureDirectory(sessionsDir)
+    }
+
+    // MARK: - Daily Markdown note
+
+    /// Folder for the daily notes: the custom folder from Settings (e.g. an
+    /// Obsidian vault), otherwise the `daily/` subfolder next to `recaps.json`.
+    var dailyDirectoryURL: URL? {
+        if let url = resolveBookmark(
+            dataKey: Self.customDailyBookmarkKey,
+            pathKey: Self.customDailyDirectoryKey,
+            cached: &dailyScopedURL
+        ) {
+            return ensureDirectory(url)
+        }
+        guard let dir = recapsURL?
+            .deletingLastPathComponent()
+            .appendingPathComponent("daily") else { return nil }
+        return ensureDirectory(dir)
+    }
+
+    /// Writes (overwrites) `YYYY-MM-DD.md` for `date` ("YYYY-MM-DD"; today if
+    /// nil). Does nothing unless the user turned the feature on. Called after
+    /// a session is saved and whenever the day's commitments or tomorrow note
+    /// change, so the file always reflects the latest state.
+    func writeDailyNote(for date: String? = nil) {
+        guard UserDefaults.standard.bool(forKey: Self.dailyNoteEnabledKey),
+              let dir = dailyDirectoryURL else { return }
+
+        let day = date ?? Self.dateParser.string(from: Date())
+        let daySessions = sessions.filter { $0.date == day }
+        let url = dir.appendingPathComponent("\(day).md")
+        // After an archive the day's sessions may be gone from memory; never
+        // replace an existing note with an empty one.
+        if daySessions.isEmpty, FileManager.default.fileExists(atPath: url.path) { return }
+
+        let markdown = DailyNoteBuilder.markdown(
+            date: day,
+            sessions: daySessions,
+            commitments: commitments,
+            tomorrowNote: tomorrowNote
+        )
+        do {
+            try markdown.write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            print("[SessionStore] Daily note save failed: \(error)")
+        }
+    }
+
+    func resetDailyDirectoryCache() {
+        dailyScopedURL?.stopAccessingSecurityScopedResource()
+        dailyScopedURL = nil
     }
 
     // MARK: - Private
@@ -466,6 +552,7 @@ final class SessionStore: ObservableObject {
             person: person.trimmingCharacters(in: .whitespacesAndNewlines)
         ))
         persistCommitments()
+        writeDailyNote()
     }
 
     /// Checks a commitment off. Completed items stay in the file as a record.
@@ -473,6 +560,7 @@ final class SessionStore: ObservableObject {
         guard let index = commitments.firstIndex(where: { $0.id == id }) else { return }
         commitments[index].completedAt = Date()
         persistCommitments()
+        writeDailyNote()
     }
 
     private func persistCommitments() {
@@ -548,6 +636,58 @@ final class SessionStore: ObservableObject {
             try encoder.encode(parkedItems).write(to: url, options: .atomicWrite)
         } catch {
             print("[SessionStore] Parked save failed: \(error)")
+        }
+    }
+
+    // MARK: - Tomorrow note (tomorrow.json, next to recaps.json)
+
+    private var tomorrowURL: URL? {
+        recapsURL?.deletingLastPathComponent().appendingPathComponent("tomorrow.json")
+    }
+
+    private func loadTomorrowNote() {
+        guard let url = tomorrowURL,
+              let data = try? Data(contentsOf: url) else {
+            tomorrowNote = nil   // no file in this folder yet (or the folder changed)
+            return
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let note = try? decoder.decode(TomorrowNote.self, from: data)
+        tomorrowNote = (note?.text.isEmpty == false) ? note : nil
+    }
+
+    /// Saves the note for tomorrow, replacing any earlier one. A blank
+    /// `text` is ignored, so an unread older note is never wiped by accident;
+    /// use `clearTomorrowNote()` to remove it.
+    func setTomorrowNote(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != tomorrowNote?.text else { return }
+        tomorrowNote = TomorrowNote(text: trimmed)
+        persistTomorrowNote()
+        writeDailyNote()
+    }
+
+    func clearTomorrowNote() {
+        tomorrowNote = nil
+        persistTomorrowNote()
+    }
+
+    private func persistTomorrowNote() {
+        guard let url = tomorrowURL else { return }
+        do {
+            guard let note = tomorrowNote else {
+                if FileManager.default.fileExists(atPath: url.path) {
+                    try FileManager.default.removeItem(at: url)
+                }
+                return
+            }
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            encoder.dateEncodingStrategy = .iso8601
+            try encoder.encode(note).write(to: url, options: .atomicWrite)
+        } catch {
+            print("[SessionStore] Tomorrow note save failed: \(error)")
         }
     }
 

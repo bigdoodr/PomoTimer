@@ -297,6 +297,9 @@ final class TimerViewModel: ObservableObject {
 
     func endDay() {
         LiveActivityManager.shared.end()
+        // Refresh today's Markdown note. A session saved just before this (the
+        // "No Break" path) writes it again itself once its save completes.
+        sessionStore.writeDailyNote()
         phase = .summary
         #if os(macOS)
         MacWindowManager.shared.growForSummary()

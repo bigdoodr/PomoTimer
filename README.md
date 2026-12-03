@@ -7,6 +7,8 @@ A Pomodoro-style focus timer for iOS, iPadOS, and macOS. PomoLedger tracks focus
 - Focus / break timer with configurable durations
 - Session intentions, tracked and recorded even when a session isn't completed
 - Session history and recap view
+- Continuity between sessions: a Resume card with where you left off, an "I'm tasked to…" list of commitments, a parked list of unfinished threads, and a note to yourself for tomorrow
+- Optional daily Markdown note (`YYYY-MM-DD.md`) written to a folder you choose, such as an Obsidian vault
 - Calendar export — add completed sessions directly to a calendar of your choice
 - Optional iCloud sync of session data across your own devices
 - Live Activity / Dynamic Island countdown (iOS/iPadOS)
@@ -45,6 +47,8 @@ PomoLedger does not collect, transmit, or sell any personal data to its develope
 
 Your session history, timer settings, and session intentions are stored locally on your device by the app. This data is never transmitted to the developer or to any third party.
 
+If you turn on the daily Markdown note in Settings, PomoLedger also writes a plain-text file per day (your intentions, recaps, commitments, and notes) to the folder you choose, or to a `daily` folder next to your recaps. It is off by default, and the files stay wherever you put them.
+
 ### iCloud (optional)
 
 If you choose to enable iCloud storage in Settings, your session data files are saved to your personal iCloud account via Apple's iCloud Drive. This lets your session history sync across your own devices signed into the same Apple ID. This data is stored in your iCloud account under your control — the developer has no access to it. See Apple's [iCloud privacy practices](https://www.apple.com/legal/privacy/en-ww/) for how Apple handles iCloud data.
@@ -72,6 +76,10 @@ Any changes to this privacy policy will be posted on this page with an updated "
 ### Contact
 
 Questions about this policy can be sent to pomo@scruggsfam.rocks.
+
+## Acknowledgments
+
+The continuity features (resume where you left off, commitments, the daily note, and the note for tomorrow) are inspired by [Steward](https://github.com/acodega/steward) by Adam Codega, released under the MIT License.
 
 ## License
 

@@ -9,6 +9,8 @@ struct SettingsView: View {
 
     @AppStorage(SessionStore.customJSONDirectoryKey) private var customJSONPath: String = ""
     @AppStorage(SessionStore.customICSDirectoryKey) private var customICSPath: String = ""
+    @AppStorage(SessionStore.customDailyDirectoryKey) private var customDailyPath: String = ""
+    @AppStorage(SessionStore.dailyNoteEnabledKey) private var dailyNoteEnabled = false
     @AppStorage(CalendarService.selectedCalendarIdentifierKey) private var selectedCalendarID: String = ""
     @AppStorage(SessionStore.autoRolloverModeKey) private var rolloverModeRaw: String = SessionStore.RolloverMode.off.rawValue
     @AppStorage(SessionStore.weeklyRolloverWeekdayKey) private var rolloverWeekday: Int = SessionStore.defaultWeekStartWeekday
@@ -16,7 +18,7 @@ struct SettingsView: View {
     @AppStorage(MacWindowManager.cornerPreferenceKey) private var cornerPreferenceRaw: String = WindowCorner.none.rawValue
 #endif
 
-    private enum PickerTarget { case json, ics }
+    private enum PickerTarget { case json, ics, daily }
     @State private var activePickerTarget: PickerTarget?
     @State private var showPicker = false
 
@@ -69,6 +71,8 @@ struct SettingsView: View {
                             customICSPath = ""
                         }
                     )
+
+                    dailyNoteSection
 
                     calendarSection
 
@@ -129,6 +133,15 @@ struct SettingsView: View {
                     bookmarkKey: SessionStore.customICSBookmarkKey
                 )
                 customICSPath = url.path
+            case .daily:
+                store.resetDailyDirectoryCache()
+                SessionStore.saveBookmark(
+                    for: url,
+                    pathKey: SessionStore.customDailyDirectoryKey,
+                    bookmarkKey: SessionStore.customDailyBookmarkKey
+                )
+                customDailyPath = url.path
+                store.writeDailyNote()
             case .none:
                 break
             }
@@ -194,6 +207,50 @@ struct SettingsView: View {
             }
             .padding(14)
             .background(Color.pomoSurface, in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
+
+    // MARK: - Daily Markdown note
+
+    private var dailyNoteSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle(isOn: $dailyNoteEnabled) {
+                    Label("Daily Markdown Note", systemImage: "note.text")
+                        .font(.headline)
+                        .foregroundStyle(.secondary)
+                }
+                .onChange(of: dailyNoteEnabled) { _, enabled in
+                    if enabled { store.writeDailyNote() }
+                }
+
+                Text("Writes one plain Markdown file per day (YYYY-MM-DD.md) with your intentions, recaps, interruptions, where you left off, commitments, and your note for tomorrow. Point it at an Obsidian vault if you like. Files are only written to the folder you choose here or the one next to your recaps, and nothing leaves your device.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if dailyNoteEnabled {
+                directorySection(
+                    title: "Daily Note Folder",
+                    icon: "folder",
+                    currentPath: dailyDisplayPath,
+                    isCustom: !customDailyPath.isEmpty,
+                    onPick: {
+                        activePickerTarget = .daily
+                        showPicker = true
+                    },
+                    onReset: {
+                        store.resetDailyDirectoryCache()
+                        SessionStore.clearBookmark(
+                            pathKey: SessionStore.customDailyDirectoryKey,
+                            bookmarkKey: SessionStore.customDailyBookmarkKey
+                        )
+                        customDailyPath = ""
+                        store.writeDailyNote()
+                    }
+                )
+            }
         }
     }
 
@@ -340,6 +397,12 @@ struct SettingsView: View {
     private var icsDisplayPath: String {
         if !customICSPath.isEmpty { return abbreviate(customICSPath) }
         if !customJSONPath.isEmpty { return abbreviate(customJSONPath) + "/sessions" }
+        return "No folder selected"
+    }
+
+    private var dailyDisplayPath: String {
+        if !customDailyPath.isEmpty { return abbreviate(customDailyPath) }
+        if !customJSONPath.isEmpty { return abbreviate(customJSONPath) + "/daily" }
         return "No folder selected"
     }
 
