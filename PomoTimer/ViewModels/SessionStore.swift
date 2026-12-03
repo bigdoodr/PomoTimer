@@ -222,8 +222,13 @@ final class SessionStore: ObservableObject {
     private var jsonScopedURL: URL?
     private var icsScopedURL: URL?
     private var dailyScopedURL: URL?
+    private var tasksScopedURL: URL?
 
     // MARK: - Init
+
+    /// The one store the app and the Shortcuts intent share. Adding a task
+    /// through a separate instance would be overwritten by this one's next save.
+    static let shared = SessionStore()
 
     init() {}
 
@@ -412,6 +417,23 @@ final class SessionStore: ObservableObject {
     func resetDailyDirectoryCache() {
         dailyScopedURL?.stopAccessingSecurityScopedResource()
         dailyScopedURL = nil
+    }
+
+    // MARK: - Markdown task source (read-only, for Task Suggestions)
+
+    /// The file or folder chosen in Settings as a source of open `- [ ]`
+    /// tasks, or nil if none is set.
+    var tasksSourceURL: URL? {
+        resolveBookmark(
+            dataKey: TaskSuggestionStore.tasksBookmarkKey,
+            pathKey: TaskSuggestionStore.tasksPathKey,
+            cached: &tasksScopedURL
+        )
+    }
+
+    func resetTasksSourceCache() {
+        tasksScopedURL?.stopAccessingSecurityScopedResource()
+        tasksScopedURL = nil
     }
 
     // MARK: - Private

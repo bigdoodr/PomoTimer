@@ -21,6 +21,11 @@ struct SetupView: View {
     @State private var showAllCommitments = false
     /// Same collapse behavior for the parked list.
     @State private var showAllParked = false
+    /// Open tasks from Reminders / Markdown, if the user turned those on.
+    @State private var suggestionStore = TaskSuggestionStore()
+    @State private var showAllSuggestions = false
+    /// On-device morning briefing; stays nil unless enabled and available.
+    @State private var briefingService = BriefingService()
 
     /// Open commitments shown before the rest collapse behind "N more".
     private let collapsedCommitmentCount = 3
@@ -100,12 +105,14 @@ struct SetupView: View {
                 // any open commitments (until checked off).
                 let resume = store.resumeItem.flatMap { $0.id == dismissedResumeID ? nil : $0 }
                 if resume != nil || !store.openCommitments.isEmpty
-                    || !store.parkedItems.isEmpty || store.tomorrowNote != nil {
+                    || !store.parkedItems.isEmpty || store.tomorrowNote != nil
+                    || briefingService.briefing != nil {
                     resumeCard(
                         resume,
                         commitments: store.openCommitments,
                         parked: store.parkedItems,
-                        note: store.tomorrowNote
+                        note: store.tomorrowNote,
+                        briefing: briefingService.briefing
                     )
                 }
 
@@ -119,6 +126,8 @@ struct SetupView: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 12)
                         .background(Color.pomoSurface, in: RoundedRectangle(cornerRadius: 12))
+
+                    suggestionList
                 }
                 .padding(.horizontal, 4)
 
@@ -172,9 +181,17 @@ struct SetupView: View {
         .sheet(isPresented: $showHistory) {
             SessionHistoryView()
         }
-        .sheet(isPresented: $showSettings) {
+        .sheet(isPresented: $showSettings, onDismiss: {
+            // Sources may have been turned on/off or re-pointed in Settings.
+            Task { await suggestionStore.refresh(store: store) }
+            Task { await briefingService.refresh(store: store) }
+        }) {
             SettingsView()
         }
+        // Read enabled sources each time Setup appears; never prompts. Keyed
+        // on the session count so they re-run once the recaps finish loading.
+        .task(id: store.sessions.count) { await suggestionStore.refresh(store: store) }
+        .task(id: store.sessions.count) { await briefingService.refresh(store: store) }
         .fileImporter(
             isPresented: $showFolderPicker,
             allowedContentTypes: [.folder],
@@ -202,6 +219,64 @@ struct SetupView: View {
         }
     }
 
+    // MARK: - Task suggestions
+
+    /// Open tasks from Reminders / Markdown, shown under the Intention field.
+    /// Tapping one copies it into the field; nothing is written back to the
+    /// source app. Empty (and invisible) unless a source is enabled in Settings.
+    @ViewBuilder
+    private var suggestionList: some View {
+        let current = ParkedItem.normalized(intention)
+        let available = suggestionStore.suggestions.filter {
+            ParkedItem.normalized($0.text) != current
+        }
+        if !available.isEmpty {
+            let visible = showAllSuggestions
+                ? available
+                : Array(available.prefix(collapsedCommitmentCount))
+            let hiddenCount = available.count - visible.count
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Suggestions")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 4)
+                ForEach(visible) { suggestion in
+                    Button {
+                        intention = suggestion.text
+                    } label: {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(suggestion.text)
+                                .font(.subheadline.weight(.medium))
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text(suggestion.source)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(suggestion.text)
+                    .accessibilityHint("Uses this as your intention")
+                }
+                if available.count > collapsedCommitmentCount {
+                    Button {
+                        withAnimation { showAllSuggestions.toggle() }
+                    } label: {
+                        Text(showAllSuggestions ? "Show less" : "\(hiddenCount) more")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color.pomoIndigo)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
     // MARK: - Resume card
 
     /// `item` is the last session's resume info (nil once dismissed); the X
@@ -209,7 +284,7 @@ struct SetupView: View {
     /// the user checks them off, so a dismissed card never hides a promise.
     private func resumeCard(
         _ item: ResumeItem?, commitments: [Commitment], parked: [ParkedItem],
-        note: TomorrowNote?
+        note: TomorrowNote?, briefing: String?
     ) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -229,6 +304,33 @@ struct SetupView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Dismiss where you left off")
+                }
+            }
+
+            // On-device Apple Intelligence summary; only present when the user
+            // turned it on and the model is available.
+            if let briefing {
+                HStack(alignment: .top, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label("Briefing", systemImage: "sparkles")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text(briefing)
+                            .font(.subheadline)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Button {
+                        withAnimation { briefingService.dismiss() }
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Dismiss briefing")
                 }
             }
 

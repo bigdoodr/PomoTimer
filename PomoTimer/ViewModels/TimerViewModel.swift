@@ -63,7 +63,7 @@ final class TimerViewModel: ObservableObject {
     // MARK: - Init
 
     init() {
-        self.sessionStore = SessionStore()
+        self.sessionStore = SessionStore.shared
         self.calendarService = CalendarService()
         // Give the notification service the dependencies it needs to finalize
         // a recap entered from a notification — possibly at cold launch.

@@ -11,6 +11,10 @@ struct SettingsView: View {
     @AppStorage(SessionStore.customICSDirectoryKey) private var customICSPath: String = ""
     @AppStorage(SessionStore.customDailyDirectoryKey) private var customDailyPath: String = ""
     @AppStorage(SessionStore.dailyNoteEnabledKey) private var dailyNoteEnabled = false
+    @AppStorage(BriefingService.enabledKey) private var briefingEnabled = false
+    @AppStorage(TaskSuggestionStore.remindersEnabledKey) private var remindersEnabled = false
+    @AppStorage(TaskSuggestionStore.markdownEnabledKey) private var markdownImportEnabled = false
+    @AppStorage(TaskSuggestionStore.tasksPathKey) private var customTasksPath: String = ""
     @AppStorage(CalendarService.selectedCalendarIdentifierKey) private var selectedCalendarID: String = ""
     @AppStorage(SessionStore.autoRolloverModeKey) private var rolloverModeRaw: String = SessionStore.RolloverMode.off.rawValue
     @AppStorage(SessionStore.weeklyRolloverWeekdayKey) private var rolloverWeekday: Int = SessionStore.defaultWeekStartWeekday
@@ -23,6 +27,10 @@ struct SettingsView: View {
     @State private var showPicker = false
 
     @State private var availableCalendars: [EKCalendar] = []
+    @State private var reminderLists: [(id: String, title: String)] = []
+    @State private var selectedReminderLists: Set<String> = []
+    @State private var remindersMessage: String?
+    @State private var showTasksPicker = false
     @State private var showArchiveConfirm = false
     @State private var archiveResultMessage: String?
 
@@ -73,6 +81,13 @@ struct SettingsView: View {
                     )
 
                     dailyNoteSection
+
+                    taskSuggestionsSection
+
+                    // Only offered where the on-device model can run.
+                    if BriefingService.isModelAvailable {
+                        briefingSection
+                    }
 
                     calendarSection
 
@@ -252,6 +267,168 @@ struct SettingsView: View {
                 )
             }
         }
+    }
+
+    // MARK: - Morning briefing (Apple Intelligence)
+
+    private var briefingSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(isOn: $briefingEnabled) {
+                Label("Morning Briefing", systemImage: "sparkles")
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
+            }
+            Text("Once a day, Apple Intelligence writes a short summary on your Resume card of what you last worked on and what is still open. It runs entirely on this device, so nothing is sent anywhere, and it only uses what you have recorded in PomoLedger.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    // MARK: - Task suggestions
+
+    /// Turning Reminders on is the only thing that asks for permission.
+    private var remindersToggle: Binding<Bool> {
+        Binding(
+            get: { remindersEnabled },
+            set: { wantsOn in
+                guard wantsOn else {
+                    remindersEnabled = false
+                    remindersMessage = nil
+                    return
+                }
+                Task {
+                    if await RemindersImporter.requestAccess() {
+                        remindersEnabled = true
+                        remindersMessage = nil
+                        loadReminderLists()
+                    } else {
+                        remindersEnabled = false
+                        remindersMessage = "PomoLedger doesn\u{2019}t have access to Reminders. You can allow it in the system Privacy settings."
+                    }
+                }
+            }
+        )
+    }
+
+    private func loadReminderLists() {
+        reminderLists = RemindersImporter.lists()
+        selectedReminderLists = TaskSuggestionStore.selectedListIDs()
+            .intersection(Set(reminderLists.map(\.id)))
+    }
+
+    private func reminderListBinding(_ id: String) -> Binding<Bool> {
+        Binding(
+            get: { selectedReminderLists.contains(id) },
+            set: { isOn in
+                if isOn { selectedReminderLists.insert(id) } else { selectedReminderLists.remove(id) }
+                TaskSuggestionStore.saveSelectedListIDs(selectedReminderLists)
+            }
+        )
+    }
+
+    private var taskSuggestionsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Task Suggestions", systemImage: "checklist")
+                .font(.headline)
+                .foregroundStyle(.secondary)
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Offer open tasks from other apps as one-tap suggestions under Intention. PomoLedger only reads them. It never changes or completes anything, and nothing leaves your device.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Toggle("Reminders", isOn: remindersToggle)
+
+                if let remindersMessage {
+                    Text(remindersMessage)
+                        .font(.caption)
+                        .foregroundStyle(Color.pomoRed)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if remindersEnabled {
+                    if reminderLists.isEmpty {
+                        Text("No reminder lists found.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Text("Lists to include")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        ForEach(reminderLists, id: \.id) { list in
+                            Toggle(list.title, isOn: reminderListBinding(list.id))
+                        }
+                    }
+                }
+
+                Divider().padding(.vertical, 2)
+
+                Toggle("Markdown tasks (Obsidian, notes)", isOn: $markdownImportEnabled)
+
+                if markdownImportEnabled {
+                    HStack(spacing: 6) {
+                        Image(systemName: customTasksPath.isEmpty ? "doc.badge.questionmark" : "doc.text.fill")
+                            .foregroundStyle(customTasksPath.isEmpty ? .secondary : Color.pomoIndigo)
+                            .frame(width: 18)
+                        Text(customTasksPath.isEmpty ? "No file or folder selected" : abbreviate(customTasksPath))
+                            .font(.subheadline)
+                            .foregroundStyle(customTasksPath.isEmpty ? .secondary : .primary)
+                            .lineLimit(2)
+                            .truncationMode(.middle)
+                        Spacer()
+                    }
+                    HStack(spacing: 12) {
+                        Button("Choose File or Folder\u{2026}") { showTasksPicker = true }
+                            .buttonStyle(.bordered)
+                        if !customTasksPath.isEmpty {
+                            Button("Clear") {
+                                store.resetTasksSourceCache()
+                                SessionStore.clearBookmark(
+                                    pathKey: TaskSuggestionStore.tasksPathKey,
+                                    bookmarkKey: TaskSuggestionStore.tasksBookmarkKey
+                                )
+                                customTasksPath = ""
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                            .font(.subheadline)
+                        }
+                    }
+                    Text("Reads unchecked \u{201C}- [ ]\u{201D} items from the file, or from the \(MarkdownTaskSource.maxFiles) most recently edited .md files in the folder.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(14)
+            .background(Color.pomoSurface, in: RoundedRectangle(cornerRadius: 12))
+        }
+        .task {
+            if remindersEnabled { loadReminderLists() }
+        }
+        .fileImporter(
+            isPresented: $showTasksPicker,
+            allowedContentTypes: tasksPickerTypes,
+            allowsMultipleSelection: false
+        ) { result in
+            guard case .success(let urls) = result, let url = urls.first else { return }
+            store.resetTasksSourceCache()
+            SessionStore.saveBookmark(
+                for: url,
+                pathKey: TaskSuggestionStore.tasksPathKey,
+                bookmarkKey: TaskSuggestionStore.tasksBookmarkKey
+            )
+            customTasksPath = url.path
+        }
+    }
+
+    /// A folder, or a single plain-text / Markdown file.
+    private var tasksPickerTypes: [UTType] {
+        var types: [UTType] = [.folder, .plainText]
+        if let markdown = UTType("net.daringfireball.markdown") { types.append(markdown) }
+        return types
     }
 
     // MARK: - Calendar selection

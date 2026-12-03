@@ -396,7 +396,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = PomoTimer/PomoTimer.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 25;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = C7ZFPH2CB5;
 				ENABLE_APP_SANDBOX = YES;
@@ -420,6 +420,8 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "PomoLedger adds your focus sessions directly to your calendar.";
 				INFOPLIST_KEY_NSCalendarsUsageDescription = "PomoLedger adds your focus sessions to Calendar so you can review them in Outlook.";
+				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "PomoLedger reads your open reminders, only if you turn this on, so you can pick one as your focus intention. It never changes them.";
+				INFOPLIST_KEY_NSRemindersUsageDescription = "PomoLedger reads your open reminders, only if you turn this on, so you can pick one as your focus intention. It never changes them.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -458,7 +460,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = PomoTimer/PomoTimer.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 25;
 				DEAD_CODE_STRIPPING = YES;
 				DEVELOPMENT_TEAM = C7ZFPH2CB5;
 				ENABLE_APP_SANDBOX = YES;
@@ -482,6 +484,8 @@
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "PomoLedger adds your focus sessions directly to your calendar.";
 				INFOPLIST_KEY_NSCalendarsUsageDescription = "PomoLedger adds your focus sessions to Calendar so you can review them in Outlook.";
+				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "PomoLedger reads your open reminders, only if you turn this on, so you can pick one as your focus intention. It never changes them.";
+				INFOPLIST_KEY_NSRemindersUsageDescription = "PomoLedger reads your open reminders, only if you turn this on, so you can pick one as your focus intention. It never changes them.";
 				INFOPLIST_KEY_NSSupportsLiveActivities = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
@@ -519,7 +523,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 25;
 				DEVELOPMENT_TEAM = C7ZFPH2CB5;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = PomoWidg/Info.plist;
@@ -551,7 +555,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 24;
+				CURRENT_PROJECT_VERSION = 25;
 				DEVELOPMENT_TEAM = C7ZFPH2CB5;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = PomoWidg/Info.plist;
