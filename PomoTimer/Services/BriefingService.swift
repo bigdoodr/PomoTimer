@@ -42,6 +42,9 @@ final class BriefingService {
     static let enabledKey   = "morningBriefingEnabled"
     private static let resultKey    = "morningBriefingResult"
     private static let generatedKey = "morningBriefingGeneratedDay"
+    /// Bump when the briefing's format changes, so a result cached by older
+    /// code is regenerated instead of reused for the rest of the day.
+    private static let formatVersion = 2
     private static let dismissedKey = "morningBriefingDismissedDay"
 
     /// The briefing to show, if there is one for today.
@@ -73,7 +76,8 @@ final class BriefingService {
         }
 
         // Already written today: reuse it (no repeated model calls).
-        if defaults.string(forKey: Self.generatedKey) == today,
+        let cacheTag = "\(today)#\(Self.formatVersion)"
+        if defaults.string(forKey: Self.generatedKey) == cacheTag,
            let data = defaults.data(forKey: Self.resultKey),
            let cached = try? JSONDecoder().decode(BriefingResult.self, from: data) {
             briefing = cached
@@ -85,7 +89,7 @@ final class BriefingService {
 
         if let data = try? JSONEncoder().encode(result) {
             defaults.set(data, forKey: Self.resultKey)
-            defaults.set(today, forKey: Self.generatedKey)
+            defaults.set(cacheTag, forKey: Self.generatedKey)
         }
         briefing = result
     }

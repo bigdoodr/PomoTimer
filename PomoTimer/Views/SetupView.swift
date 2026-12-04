@@ -18,15 +18,19 @@ struct SetupView: View {
     @AppStorage("hasSeenSettingsTip") private var hasSeenSettingsTip = false
     /// The last feature announcement the user has been shown (see `whatsNewID`).
     @AppStorage("lastSeenWhatsNewID") private var lastSeenWhatsNewID = ""
+    /// How many times the current announcement has been shown.
+    @AppStorage("whatsNewShownCount") private var whatsNewShownCount = 0
     @State private var showSettingsTip = false
     @State private var settingsTipText = SetupView.firstLaunchTipText
 
     private static let firstLaunchTipText = "Set where your recaps and calendar files are saved"
 
     /// Bump this only when an update adds something worth announcing, not on
-    /// every build. Existing users then see the settings tip once, with
-    /// `whatsNewTipText`; new installs see the first-launch tip instead.
-    private static let whatsNewID = "continuity-2026-12"
+    /// every build. Existing users then see the settings tip, with
+    /// `whatsNewTipText`, on up to `whatsNewMaxShows` Setup screens (fewer if
+    /// they tap it); new installs see the first-launch tip instead.
+    private static let whatsNewID = "continuity-2026-12.2"
+    private static let whatsNewMaxShows = 3
     private static let whatsNewTipText =
         "New: task suggestions, daily notes, Shortcuts and a morning briefing. Tap to set them up"
     /// Whether the Resume card lists every open commitment or just the first few.
@@ -36,6 +40,10 @@ struct SetupView: View {
     /// Open tasks from Reminders / Markdown, if the user turned those on.
     @State private var suggestionStore = TaskSuggestionStore()
     @State private var showAllSuggestions = false
+    /// Suggestion threads (parent tasks) whose subtasks are expanded.
+    @State private var expandedThreads: Set<String> = []
+    /// True while there is more content below the visible part of the scroll view.
+    @State private var hasMoreBelow = false
     /// On-device morning briefing; stays nil unless enabled and available.
     @State private var briefingService = BriefingService()
 
@@ -54,6 +62,7 @@ struct SetupView: View {
 
     var body: some View {
         GeometryReader { proxy in
+        ScrollViewReader { scroller in
         ScrollView {
             VStack(spacing: 22) {
                 Spacer(minLength: 0)
@@ -74,24 +83,23 @@ struct SetupView: View {
                     }
                     .frame(maxWidth: .infinity)
 
-                    VStack(alignment: .trailing, spacing: 6) {
-                        Button {
-                            dismissTip()
-                            showSettings = true
-                        } label: {
-                            Image(systemName: "gearshape")
-                                .font(.title3)
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-
-                        if showSettingsTip {
-                            settingsTipBubble
-                                .transition(.opacity.combined(with: .scale(scale: 0.9, anchor: .topTrailing)))
-                        }
+                    Button {
+                        dismissTip()
+                        showSettings = true
+                    } label: {
+                        Image(systemName: "gearshape")
+                            .font(.title3)
+                            .foregroundStyle(.secondary)
                     }
+                    .buttonStyle(.plain)
                 }
                 .padding(.top, 8)
+
+                // Own row under the header, so a longer message never overlaps the logo.
+                if showSettingsTip {
+                    settingsTipBubble
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
 
                 // Duration picker
                 VStack(alignment: .leading, spacing: 12) {
@@ -115,7 +123,7 @@ struct SetupView: View {
                 // Resume card — where the last session left off
                 // Shows the last session's resume lines (until dismissed) plus
                 // any open commitments (until checked off).
-                let resume = store.resumeItem.flatMap { $0.id == dismissedResumeID ? nil : $0 }
+                let resume = visibleResume
                 if let briefing = briefingService.briefing {
                     briefingCard(briefing)
                 }
@@ -129,43 +137,15 @@ struct SetupView: View {
                     )
                 }
 
-                // Intention (optional)
-                VStack(alignment: .leading, spacing: 12) {
-                    Label("Intention", systemImage: "target")
-                        .font(.headline)
-                        .foregroundStyle(.secondary)
-
-                    TextField("What will you focus on? (optional)", text: $intention)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 12)
-                        .background(Color.pomoSurface, in: RoundedRectangle(cornerRadius: 12))
-
-                    suggestionList
-                }
-                .padding(.horizontal, 4)
-
-                // CTA
-                if store.hasConfiguredStorage {
-                    Button {
-                        // Park the Resume item if this is a different task,
-                        // or pick up a parked one, before the session starts.
-                        store.handleSessionStart(intention: intention, resume: resume)
-                        vm.beginFocusSession(
-                            focusMinutes: selectedMinutes,
-                            intention: intention.trimmingCharacters(in: .whitespacesAndNewlines)
-                        )
-                    } label: {
-                        Label("Start Focusing", systemImage: "play.fill")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Color.pomoIndigo)
-                    .cornerRadius(14)
-                } else {
+                // First run: explain the folder; its button is in the pinned bar.
+                if !store.hasConfiguredStorage {
                     folderRequiredPrompt
                 }
+
+                // Suggestions from Reminders / Markdown. The Intention field and
+                // Start button they feed live in the pinned bar below.
+                suggestionList
+                    .padding(.horizontal, 4)
 
                 // Subtle history link
                 if !store.sessions.isEmpty {
@@ -183,6 +163,9 @@ struct SetupView: View {
                 }
 
                 Spacer(minLength: 0)
+
+                // Target for the "More" hint's scroll-to-end.
+                Color.clear.frame(height: 1).id(Self.bottomID)
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 20)
@@ -190,7 +173,16 @@ struct SetupView: View {
             .frame(maxWidth: .infinity)
             .frame(minHeight: proxy.size.height)
         }
+        .modifier(MoreBelowDetector(hasMore: $hasMoreBelow))
+        // Scroll bars that hide themselves give no clue that there is more:
+        // fade the bottom edge and offer a "More" button until the end is reached.
+        .overlay(alignment: .bottom) {
+            if hasMoreBelow { moreHint(scroller) }
         }
+        }
+        }
+        // Pinned outside the scroll view, so starting a session never needs scrolling.
+        .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
         .sheet(isPresented: $showHistory) {
             SessionHistoryView()
         }
@@ -232,10 +224,15 @@ struct SetupView: View {
                     showSettingsTip = true
                 }
             } else if lastSeenWhatsNewID != Self.whatsNewID {
-                // Existing user after an update: announce once, then never
-                // again, even if they ignore it.
+                // Existing user after an update. Not marked seen right away:
+                // the window may not have been in front the first time. It
+                // stops after a few showings, or as soon as it's tapped.
                 settingsTipText = Self.whatsNewTipText
-                lastSeenWhatsNewID = Self.whatsNewID
+                whatsNewShownCount += 1
+                if whatsNewShownCount >= Self.whatsNewMaxShows {
+                    lastSeenWhatsNewID = Self.whatsNewID
+                    whatsNewShownCount = 0
+                }
                 withAnimation(.easeOut(duration: 0.4).delay(0.6)) {
                     showSettingsTip = true
                 }
@@ -245,46 +242,28 @@ struct SetupView: View {
 
     // MARK: - Task suggestions
 
-    /// Open tasks from Reminders / Markdown, shown under the Intention field.
-    /// Tapping one copies it into the field; nothing is written back to the
-    /// source app. Empty (and invisible) unless a source is enabled in Settings.
+    /// Open tasks from Reminders / Markdown. Tapping one copies it into the
+    /// Intention field; nothing is written back to the source app. A task with
+    /// open subtasks (Markdown nesting) is a thread: its subtasks expand under
+    /// it, and picking one keeps the parent for context. Empty (and invisible)
+    /// unless a source is enabled in Settings.
     @ViewBuilder
     private var suggestionList: some View {
-        let current = ParkedItem.normalized(intention)
-        let available = suggestionStore.suggestions.filter {
-            ParkedItem.normalized($0.text) != current
-        }
-        if !available.isEmpty {
-            let visible = showAllSuggestions
-                ? available
-                : Array(available.prefix(collapsedCommitmentCount))
-            let hiddenCount = available.count - visible.count
+        let threads = visibleThreads
+        if !threads.isEmpty {
+            let shown = showAllSuggestions
+                ? threads
+                : Array(threads.prefix(collapsedCommitmentCount))
+            let hiddenCount = threads.count - shown.count
             VStack(alignment: .leading, spacing: 0) {
                 Text("Suggestions")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.top, 4)
-                ForEach(visible) { suggestion in
-                    Button {
-                        intention = suggestion.text
-                    } label: {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(suggestion.text)
-                                .font(.subheadline.weight(.medium))
-                                .multilineTextAlignment(.leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Text(suggestion.source)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(suggestion.text)
-                    .accessibilityHint("Uses this as your intention")
+                ForEach(shown) { thread in
+                    threadRow(thread)
                 }
-                if available.count > collapsedCommitmentCount {
+                if threads.count > collapsedCommitmentCount {
                     Button {
                         withAnimation { showAllSuggestions.toggle() }
                     } label: {
@@ -299,6 +278,184 @@ struct SetupView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    /// Threads minus whatever is already typed in the Intention field.
+    private var visibleThreads: [SuggestionThread] {
+        let current = ParkedItem.normalized(intention)
+        return suggestionStore.threads.compactMap { thread in
+            var t = thread
+            if let pick = t.pickable, ParkedItem.normalized(pick.text) == current { t.pickable = nil }
+            t.children.removeAll { ParkedItem.normalized($0.intentionText) == current }
+            return (t.pickable == nil && t.children.isEmpty) ? nil : t
+        }
+    }
+
+    private func threadRow(_ thread: SuggestionThread) -> some View {
+        let isExpanded = expandedThreads.contains(thread.id)
+        let hasChildren = !thread.children.isEmpty
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 0) {
+                Button {
+                    // A parent that is itself open can be picked; a finished
+                    // one only groups its subtasks, so tapping it expands them.
+                    if let pick = thread.pickable {
+                        intention = pick.text
+                    } else if hasChildren {
+                        toggleThread(thread.id)
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(thread.title)
+                            .font(.subheadline.weight(.medium))
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(threadCaption(thread))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(thread.title)
+                .accessibilityHint(thread.pickable != nil
+                    ? "Uses this as your intention" : "Shows its subtasks")
+
+                if hasChildren {
+                    Button {
+                        toggleThread(thread.id)
+                    } label: {
+                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(isExpanded ? "Hide subtasks" : "Show subtasks")
+                }
+            }
+
+            if isExpanded {
+                ForEach(thread.children) { child in
+                    Button {
+                        intention = child.intentionText
+                    } label: {
+                        Text(child.text)
+                            .font(.subheadline)
+                            .multilineTextAlignment(.leading)
+                            .foregroundStyle(Color.pomoIndigo)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .padding(.leading, 18)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(thread.title): \(child.text)")
+                    .accessibilityHint("Uses this as your intention")
+                }
+            }
+        }
+    }
+
+    private func toggleThread(_ id: String) {
+        withAnimation {
+            if expandedThreads.contains(id) { expandedThreads.remove(id) } else { expandedThreads.insert(id) }
+        }
+    }
+
+    /// "Daily Priorities · Thursday, Dec 3 · 2 subtasks"
+    private func threadCaption(_ thread: SuggestionThread) -> String {
+        var parts = [thread.source]
+        if let section = thread.section { parts.append(section) }
+        let count = thread.children.count
+        if count > 0 { parts.append("\(count) subtask\(count == 1 ? "" : "s")") }
+        return parts.joined(separator: " \u{00B7} ")
+    }
+
+    // MARK: - Pinned bar and scroll hint
+
+    private static let bottomID = "setupBottom"
+
+    /// The Resume card the user hasn't dismissed.
+    private var visibleResume: ResumeItem? {
+        store.resumeItem.flatMap { $0.id == dismissedResumeID ? nil : $0 }
+    }
+
+    /// Intention field and the Start button, pinned to the bottom edge.
+    private var bottomBar: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("Intention", systemImage: "target")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary)
+
+                TextField("What will you focus on? (optional)", text: $intention)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+                    .background(Color.pomoSurface, in: RoundedRectangle(cornerRadius: 12))
+            }
+            .padding(.horizontal, 4)
+
+            if store.hasConfiguredStorage {
+                Button {
+                    // Park the Resume item if this is a different task,
+                    // or pick up a parked one, before the session starts.
+                    store.handleSessionStart(intention: intention, resume: visibleResume)
+                    vm.beginFocusSession(
+                        focusMinutes: selectedMinutes,
+                        intention: intention.trimmingCharacters(in: .whitespacesAndNewlines)
+                    )
+                } label: {
+                    Label("Start Focusing", systemImage: "play.fill")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Color.pomoIndigo)
+                .cornerRadius(14)
+            } else {
+                folderChooseButton
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 10)
+        .padding(.bottom, 12)
+        .frame(maxWidth: 520)
+        .frame(maxWidth: .infinity)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
+    }
+
+    /// A fade over the bottom edge plus a "More" button, shown while there is
+    /// content below the fold. Tapping it scrolls to the end.
+    private func moreHint(_ scroller: ScrollViewProxy) -> some View {
+        ZStack(alignment: .bottom) {
+            LinearGradient(
+                colors: [Color.pomoBackground.opacity(0), Color.pomoBackground],
+                startPoint: .top, endPoint: .bottom
+            )
+            .frame(height: 56)
+            .allowsHitTesting(false)
+
+            Button {
+                withAnimation { scroller.scrollTo(Self.bottomID, anchor: .bottom) }
+            } label: {
+                Label("More", systemImage: "chevron.down")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .background(.thinMaterial, in: Capsule())
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Scroll to see more")
+        }
+        .transition(.opacity)
     }
 
     // MARK: - Briefing card
@@ -596,60 +753,89 @@ struct SetupView: View {
             showSettings = true
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: "arrow.up.right")
+                Image(systemName: "gearshape.fill")
                     .font(.caption.bold())
                 Text(settingsTipText)
                     .font(.caption)
                     .multilineTextAlignment(.leading)
+                Spacer(minLength: 0)
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.pomoIndigo, in: RoundedRectangle(cornerRadius: 10))
             .foregroundStyle(.white)
         }
         .buttonStyle(.plain)
-        // Keep a longer message from running under the title.
-        .frame(maxWidth: 240, alignment: .trailing)
+        .padding(.horizontal, 4)
     }
 
     private func dismissTip() {
         withAnimation { showSettingsTip = false }
         hasSeenSettingsTip = true
+        // Tapping it (or the gear) counts as having seen any announcement.
+        lastSeenWhatsNewID = Self.whatsNewID
+        whatsNewShownCount = 0
     }
 
     // MARK: - Folder-required prompt
 
+    /// The explanation, shown in the scrolling content; the button that acts
+    /// on it is in the pinned bar (`folderChooseButton`).
     private var folderRequiredPrompt: some View {
-        VStack(spacing: 12) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "folder.badge.questionmark")
-                    .font(.title3)
-                    .foregroundStyle(Color.pomoIndigo)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Choose where to save your recaps")
-                        .font(.subheadline.weight(.semibold))
-                    Text("PomoLedger needs a folder to store recaps.json and calendar files before you start.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "folder.badge.questionmark")
+                .font(.title3)
+                .foregroundStyle(Color.pomoIndigo)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Choose where to save your recaps")
+                    .font(.subheadline.weight(.semibold))
+                Text("PomoLedger needs a folder to store recaps.json and calendar files before you start.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-
-            Button {
-                showFolderPicker = true
-            } label: {
-                Label("Choose Folder\u{2026}", systemImage: "folder")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(Color.pomoIndigo)
-            .cornerRadius(14)
+            Spacer(minLength: 0)
         }
         .padding(16)
         .background(Color.pomoSurface, in: RoundedRectangle(cornerRadius: 14))
+        .padding(.horizontal, 4)
+    }
+
+    private var folderChooseButton: some View {
+        Button {
+            showFolderPicker = true
+        } label: {
+            Label("Choose Folder\u{2026}", systemImage: "folder")
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(Color.pomoIndigo)
+        .cornerRadius(14)
+    }
+}
+
+/// Reports whether a scroll view has content below its visible part. Uses the
+/// iOS 18 / macOS 15 scroll-geometry API; on earlier systems it does nothing,
+/// and `hasMore` stays false (the pinned Start bar still means no scrolling is
+/// needed to begin).
+private struct MoreBelowDetector: ViewModifier {
+    @Binding var hasMore: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, macOS 15.0, *) {
+            content.onScrollGeometryChange(for: Bool.self) { geometry in
+                let visibleBottom = geometry.contentOffset.y + geometry.containerSize.height
+                let contentBottom = geometry.contentSize.height + geometry.contentInsets.bottom
+                return visibleBottom < contentBottom - 24
+            } action: { _, more in
+                withAnimation(.easeInOut(duration: 0.2)) { hasMore = more }
+            }
+        } else {
+            content
+        }
     }
 }
 

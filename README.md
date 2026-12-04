@@ -62,7 +62,7 @@ If you enable calendar export in Settings, PomoLedger uses Apple's EventKit fram
 
 ### Reminders and Markdown tasks (optional)
 
-If you turn on task suggestions in Settings, PomoLedger can read your open reminders (using Apple's EventKit framework, with your explicit permission, requested only when you turn the feature on) and unchecked `- [ ]` items from a Markdown file or folder you choose. These are shown on the Setup screen as one-tap suggestions for your intention. PomoLedger only reads them: it never changes, completes, or deletes anything, and nothing is sent to the developer or any third party. Both are off by default.
+If you turn on task suggestions in Settings, PomoLedger can read your open reminders (using Apple's EventKit framework, with your explicit permission, requested only when you turn the feature on) and unchecked `- [ ]` items from a Markdown file or folder you choose. These are shown on the Setup screen as one-tap suggestions for your intention. PomoLedger only reads them: it never changes, completes, or deletes anything, and nothing is sent to the developer or any third party. Both are off by default. Markdown subtasks and headings are kept in the suggestions; Apple does not share Reminders subtasks or sections with other apps, so those appear as separate items. Anything that looks like a password or access token is never shown as a suggestion.
 
 ### Shortcuts
 

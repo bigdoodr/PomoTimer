@@ -334,7 +334,11 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
 
             VStack(alignment: .leading, spacing: 10) {
-                Text("Offer open tasks from other apps as one-tap suggestions under Intention. PomoLedger only reads them. It never changes or completes anything, and nothing leaves your device.")
+                Text("Offer open tasks from other apps as one-tap suggestions on the Setup screen. PomoLedger only reads them. It never changes or completes anything, and nothing leaves your device.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("For safety, anything that looks like a password or access token (a long, random-looking string) is never shown, because a suggestion you pick is saved into your recaps, calendar events and daily notes.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -349,6 +353,10 @@ struct SettingsView: View {
                 }
 
                 if remindersEnabled {
+                    Text("Reminders are grouped by list. Apple doesn\u{2019}t share subtasks or sections with other apps, so those show as separate items.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     if reminderLists.isEmpty {
                         Text("No reminder lists found.")
                             .font(.caption)
@@ -396,7 +404,7 @@ struct SettingsView: View {
                             .font(.subheadline)
                         }
                     }
-                    Text("Reads unchecked \u{201C}- [ ]\u{201D} items from the file, or from the \(MarkdownTaskSource.maxFiles) most recently edited .md files in the folder.")
+                    Text("Reads unchecked \u{201C}- [ ]\u{201D} items from the file, or from the \(MarkdownTaskSource.maxFiles) most recently edited .md files in the folder. Indented subtasks stay under their parent, headings are kept, and sections headed by a date come first, newest first. Struck-through items and bare links are skipped.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
