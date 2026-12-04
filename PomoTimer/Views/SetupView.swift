@@ -22,6 +22,8 @@ struct SetupView: View {
     @AppStorage("whatsNewShownCount") private var whatsNewShownCount = 0
     @State private var showSettingsTip = false
     @State private var settingsTipText = SetupView.firstLaunchTipText
+    /// Gear for the first-launch (Settings) tip; megaphone for "What's new".
+    @State private var settingsTipSymbol = "gearshape.fill"
 
     private static let firstLaunchTipText = "Set where your recaps and calendar files are saved"
 
@@ -29,7 +31,7 @@ struct SetupView: View {
     /// every build. Existing users then see the settings tip, with
     /// `whatsNewTipText`, on up to `whatsNewMaxShows` Setup screens (fewer if
     /// they tap it); new installs see the first-launch tip instead.
-    private static let whatsNewID = "continuity-2026-12.2"
+    private static let whatsNewID = "continuity-2026-12.3"
     private static let whatsNewMaxShows = 3
     private static let whatsNewTipText =
         "New: task suggestions, daily notes, Shortcuts and a morning briefing. Tap to set them up"
@@ -67,6 +69,13 @@ struct SetupView: View {
             VStack(spacing: 22) {
                 Spacer(minLength: 0)
 
+                // Announcement row at the very top, above the logo, so a longer
+                // message never overlaps it.
+                if showSettingsTip {
+                    settingsTipBubble
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+
                 // Header
                 ZStack(alignment: .topTrailing) {
                     VStack(spacing: 8) {
@@ -94,12 +103,6 @@ struct SetupView: View {
                     .buttonStyle(.plain)
                 }
                 .padding(.top, 8)
-
-                // Own row under the header, so a longer message never overlaps the logo.
-                if showSettingsTip {
-                    settingsTipBubble
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                }
 
                 // Duration picker
                 VStack(alignment: .leading, spacing: 12) {
@@ -219,6 +222,7 @@ struct SetupView: View {
             if !hasSeenSettingsTip {
                 // Brand-new install: nothing is "new" to them yet.
                 settingsTipText = Self.firstLaunchTipText
+                settingsTipSymbol = "gearshape.fill"
                 lastSeenWhatsNewID = Self.whatsNewID
                 withAnimation(.easeOut(duration: 0.4).delay(0.6)) {
                     showSettingsTip = true
@@ -228,6 +232,7 @@ struct SetupView: View {
                 // the window may not have been in front the first time. It
                 // stops after a few showings, or as soon as it's tapped.
                 settingsTipText = Self.whatsNewTipText
+                settingsTipSymbol = "megaphone.fill"
                 whatsNewShownCount += 1
                 if whatsNewShownCount >= Self.whatsNewMaxShows {
                     lastSeenWhatsNewID = Self.whatsNewID
@@ -753,7 +758,7 @@ struct SetupView: View {
             showSettings = true
         } label: {
             HStack(spacing: 8) {
-                Image(systemName: "gearshape.fill")
+                Image(systemName: settingsTipSymbol)
                     .font(.caption.bold())
                 Text(settingsTipText)
                     .font(.caption)
@@ -826,10 +831,11 @@ private struct MoreBelowDetector: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(iOS 18.0, macOS 15.0, *) {
+            // `visibleRect` already includes the safe-area insets (the container
+            // size does not), so compare its bottom edge with the content's.
             content.onScrollGeometryChange(for: Bool.self) { geometry in
-                let visibleBottom = geometry.contentOffset.y + geometry.containerSize.height
                 let contentBottom = geometry.contentSize.height + geometry.contentInsets.bottom
-                return visibleBottom < contentBottom - 24
+                return geometry.visibleRect.maxY < contentBottom - 24
             } action: { _, more in
                 withAnimation(.easeInOut(duration: 0.2)) { hasMore = more }
             }
