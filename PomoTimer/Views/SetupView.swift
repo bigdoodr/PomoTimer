@@ -16,7 +16,19 @@ struct SetupView: View {
     /// ID of the Resume card the user dismissed, so it stays hidden across launches.
     @AppStorage("dismissedResumeID") private var dismissedResumeID: String = ""
     @AppStorage("hasSeenSettingsTip") private var hasSeenSettingsTip = false
+    /// The last feature announcement the user has been shown (see `whatsNewID`).
+    @AppStorage("lastSeenWhatsNewID") private var lastSeenWhatsNewID = ""
     @State private var showSettingsTip = false
+    @State private var settingsTipText = SetupView.firstLaunchTipText
+
+    private static let firstLaunchTipText = "Set where your recaps and calendar files are saved"
+
+    /// Bump this only when an update adds something worth announcing, not on
+    /// every build. Existing users then see the settings tip once, with
+    /// `whatsNewTipText`; new installs see the first-launch tip instead.
+    private static let whatsNewID = "continuity-2026-12"
+    private static let whatsNewTipText =
+        "New: task suggestions, daily notes, Shortcuts and a morning briefing. Tap to set them up"
     /// Whether the Resume card lists every open commitment or just the first few.
     @State private var showAllCommitments = false
     /// Same collapse behavior for the parked list.
@@ -104,15 +116,16 @@ struct SetupView: View {
                 // Shows the last session's resume lines (until dismissed) plus
                 // any open commitments (until checked off).
                 let resume = store.resumeItem.flatMap { $0.id == dismissedResumeID ? nil : $0 }
+                if let briefing = briefingService.briefing {
+                    briefingCard(briefing)
+                }
                 if resume != nil || !store.openCommitments.isEmpty
-                    || !store.parkedItems.isEmpty || store.tomorrowNote != nil
-                    || briefingService.briefing != nil {
+                    || !store.parkedItems.isEmpty || store.tomorrowNote != nil {
                     resumeCard(
                         resume,
                         commitments: store.openCommitments,
                         parked: store.parkedItems,
-                        note: store.tomorrowNote,
-                        briefing: briefingService.briefing
+                        note: store.tomorrowNote
                     )
                 }
 
@@ -212,6 +225,17 @@ struct SetupView: View {
             Task { @MainActor in MacWindowManager.shared.ensureSetupSize() }
             #endif
             if !hasSeenSettingsTip {
+                // Brand-new install: nothing is "new" to them yet.
+                settingsTipText = Self.firstLaunchTipText
+                lastSeenWhatsNewID = Self.whatsNewID
+                withAnimation(.easeOut(duration: 0.4).delay(0.6)) {
+                    showSettingsTip = true
+                }
+            } else if lastSeenWhatsNewID != Self.whatsNewID {
+                // Existing user after an update: announce once, then never
+                // again, even if they ignore it.
+                settingsTipText = Self.whatsNewTipText
+                lastSeenWhatsNewID = Self.whatsNewID
                 withAnimation(.easeOut(duration: 0.4).delay(0.6)) {
                     showSettingsTip = true
                 }
@@ -277,6 +301,68 @@ struct SetupView: View {
         }
     }
 
+    // MARK: - Briefing card
+
+    /// The on-device Apple Intelligence summary, with its own card so the
+    /// Resume card stays compact. Present only when the user turned it on and
+    /// the model is available. Intentions it found for unfinished work are
+    /// tappable, minus anything already shown in the Resume card.
+    private func briefingCard(_ briefing: BriefingResult) -> some View {
+        let intentions = BriefingService.visibleIntentions(
+            for: briefing, store: store, currentIntention: intention
+        )
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("Briefing", systemImage: "sparkles")
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button {
+                    withAnimation { briefingService.dismiss() }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Dismiss briefing")
+            }
+
+            Text(briefing.summary)
+                .font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if !intentions.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Possible intentions")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.bottom, 2)
+                    ForEach(intentions, id: \.self) { text in
+                        Button {
+                            intention = text
+                        } label: {
+                            Text(text)
+                                .font(.subheadline.weight(.medium))
+                                .multilineTextAlignment(.leading)
+                                .foregroundStyle(Color.pomoIndigo)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityHint("Uses this as your intention")
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Color.pomoSurface, in: RoundedRectangle(cornerRadius: 14))
+        .padding(.horizontal, 4)
+    }
+
     // MARK: - Resume card
 
     /// `item` is the last session's resume info (nil once dismissed); the X
@@ -284,7 +370,7 @@ struct SetupView: View {
     /// the user checks them off, so a dismissed card never hides a promise.
     private func resumeCard(
         _ item: ResumeItem?, commitments: [Commitment], parked: [ParkedItem],
-        note: TomorrowNote?, briefing: String?
+        note: TomorrowNote?
     ) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -304,33 +390,6 @@ struct SetupView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Dismiss where you left off")
-                }
-            }
-
-            // On-device Apple Intelligence summary; only present when the user
-            // turned it on and the model is available.
-            if let briefing {
-                HStack(alignment: .top, spacing: 0) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Label("Briefing", systemImage: "sparkles")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Text(briefing)
-                            .font(.subheadline)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Button {
-                        withAnimation { briefingService.dismiss() }
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Dismiss briefing")
                 }
             }
 
@@ -539,7 +598,7 @@ struct SetupView: View {
             HStack(spacing: 8) {
                 Image(systemName: "arrow.up.right")
                     .font(.caption.bold())
-                Text("Set where your recaps and calendar files are saved")
+                Text(settingsTipText)
                     .font(.caption)
                     .multilineTextAlignment(.leading)
             }
@@ -549,6 +608,8 @@ struct SetupView: View {
             .foregroundStyle(.white)
         }
         .buttonStyle(.plain)
+        // Keep a longer message from running under the title.
+        .frame(maxWidth: 240, alignment: .trailing)
     }
 
     private func dismissTip() {
