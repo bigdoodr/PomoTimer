@@ -190,8 +190,12 @@ final class BriefingService {
 
         // The builder only lists tomorrow's note when written on that day;
         // make sure a still-unread note is always included.
-        if let note = store.tomorrowNote, !text.contains(note.text) {
-            text += "\n## Note to self\n\n\(note.text)\n"
+        if let note = store.tomorrowNote {
+            let missing = note.items.filter { !text.contains($0) }
+            if !missing.isEmpty {
+                text += "\n## Note to self\n\n"
+                text += missing.map { "- \($0)" }.joined(separator: "\n") + "\n"
+            }
         }
         if !store.parkedItems.isEmpty {
             text += "\n## Parked for later\n\n"

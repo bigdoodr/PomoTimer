@@ -111,28 +111,49 @@ struct ParkedItem: Codable, Identifiable, Equatable {
     }
 }
 
-/// The optional "Anything you'll forget by tomorrow?" note written on the
-/// summary screen. Stored in `tomorrow.json` next to `recaps.json`; it leads
-/// the Resume card until the user dismisses it or writes a newer one.
+/// The "Anything you'll forget by tomorrow?" items entered on the summary
+/// screen, one entry per thing. Stored in `tomorrow.json` next to
+/// `recaps.json`; they lead the Resume card until each is checked off.
 struct TomorrowNote: Codable, Equatable {
-    var text: String
+    var items: [String]
+    /// When an item was last added.
     var createdAt: Date
 
+    /// All items as one string, one per line (for the briefing's notes).
+    var text: String { items.joined(separator: "\n") }
+
     enum CodingKeys: String, CodingKey {
-        case text
+        case items, text
         case createdAt = "created_at"
     }
 
-    init(text: String, createdAt: Date = Date()) {
-        self.text = text
+    init(items: [String], createdAt: Date = Date()) {
+        self.items = items
         self.createdAt = createdAt
     }
 
     /// Missing keys fall back to safe defaults so the file stays forward-compatible.
+    /// Files written before the note held several items have a single `text`,
+    /// which is split into one item per line.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        text      = (try? c.decode(String.self, forKey: .text)) ?? ""
+        if let decoded = try? c.decode([String].self, forKey: .items) {
+            items = decoded
+        } else if let legacy = try? c.decode(String.self, forKey: .text) {
+            items = legacy.components(separatedBy: .newlines)
+        } else {
+            items = []
+        }
+        items = items
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
         createdAt = (try? c.decode(Date.self, forKey: .createdAt)) ?? Date()
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(items, forKey: .items)
+        try c.encode(createdAt, forKey: .createdAt)
     }
 }
 
@@ -676,18 +697,33 @@ final class SessionStore: ObservableObject {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let note = try? decoder.decode(TomorrowNote.self, from: data)
-        tomorrowNote = (note?.text.isEmpty == false) ? note : nil
+        tomorrowNote = (note?.items.isEmpty == false) ? note : nil
     }
 
-    /// Saves the note for tomorrow, replacing any earlier one. A blank
-    /// `text` is ignored, so an unread older note is never wiped by accident;
-    /// use `clearTomorrowNote()` to remove it.
-    func setTomorrowNote(_ text: String) {
+    /// Adds something to remember for tomorrow. Items accumulate, so an
+    /// unread earlier one is never lost; blanks and exact repeats are ignored.
+    /// Returns true when the item was added.
+    @discardableResult
+    func addTomorrowItem(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed != tomorrowNote?.text else { return }
-        tomorrowNote = TomorrowNote(text: trimmed)
+        var items = tomorrowNote?.items ?? []
+        guard !trimmed.isEmpty,
+              !items.contains(where: { ParkedItem.normalized($0) == ParkedItem.normalized(trimmed) })
+        else { return false }
+        items.append(trimmed)
+        tomorrowNote = TomorrowNote(items: items)
         persistTomorrowNote()
         writeDailyNote()
+        return true
+    }
+
+    /// Removes one item (checked off, or entered by mistake). The note
+    /// disappears when its last item goes.
+    func removeTomorrowItem(_ text: String) {
+        guard var note = tomorrowNote else { return }
+        note.items.removeAll { $0 == text }
+        tomorrowNote = note.items.isEmpty ? nil : note
+        persistTomorrowNote()
     }
 
     func clearTomorrowNote() {

@@ -555,22 +555,18 @@ struct SetupView: View {
                 }
             }
 
-            // Leads the card: the note left on the last summary screen.
-            if let note {
-                HStack(alignment: .center, spacing: 0) {
-                    resumeLine(title: "Don\u{2019}t forget", text: note.text)
-                    Button {
-                        withAnimation { store.clearTomorrowNote() }
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Dismiss note: \(note.text)")
+            // Leads the card: what was entered on the last summary screen.
+            // Works like "You're tasked to": the circle checks an item off,
+            // tapping its text uses it as the intention.
+            if let note, !note.items.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Don\u{2019}t forget")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.bottom, 2)
+                    ForEach(note.items, id: \.self) { tomorrowItemRow($0) }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             if let item {
@@ -696,6 +692,37 @@ struct SetupView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Remove parked item: \(item.pickUpText)")
+        }
+    }
+
+    /// One "Don't forget" item. Same behavior as a commitment: the circle
+    /// checks it off, tapping the text copies it into the intention field.
+    private func tomorrowItemRow(_ text: String) -> some View {
+        HStack(alignment: .center, spacing: 0) {
+            Button {
+                withAnimation { store.removeTomorrowItem(text) }
+            } label: {
+                Image(systemName: "circle")
+                    .foregroundStyle(Color.pomoIndigo)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Mark done: \(text)")
+
+            Button {
+                intention = text
+            } label: {
+                Text(text)
+                    .font(.subheadline.weight(.medium))
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(text)
+            .accessibilityHint("Uses this as your intention")
         }
     }
 

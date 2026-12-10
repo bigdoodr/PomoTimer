@@ -44,7 +44,7 @@ enum DailyNoteBuilder {
         // Sessions
         out += "\n## Sessions\n\n"
         if sessions.isEmpty {
-            out += "_No sessions recorded._\n"
+            out += "_No sessions recorded._\n\n"
         }
         for s in sessions {
             out += "### Session \(s.sessionNumber) · \(s.startTime)–\(s.endTime) (\(s.durationMinutes) min)\n\n"
@@ -94,8 +94,9 @@ enum DailyNoteBuilder {
         }
 
         // For tomorrow
-        if let note = tomorrowNote, dayString(note.createdAt) == date {
-            out += "## For tomorrow\n\n\(indented(note.text, prefix: ""))\n"
+        if let note = tomorrowNote, !note.items.isEmpty, dayString(note.createdAt) == date {
+            out += "## For tomorrow\n\n"
+            for item in note.items { out += "- \(oneLine(item))\n" }
         }
 
         // Single trailing newline.

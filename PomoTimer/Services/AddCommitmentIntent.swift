@@ -70,9 +70,12 @@ struct PomoLedgerShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
             intent: AddCommitmentIntent(),
+            // Not "add … to \(.applicationName)": Siri reads that as adding to
+            // a Reminders list named after the app and offers to create one.
             phrases: [
-                "Add a task to \(.applicationName)",
-                "Add to my \(.applicationName) list"
+                "Add a \(.applicationName) task",
+                "Create a \(.applicationName) task",
+                "Add a \(.applicationName) commitment"
             ],
             shortTitle: "Add Task",
             systemImageName: "checklist"

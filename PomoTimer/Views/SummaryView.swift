@@ -113,40 +113,72 @@ struct SummaryView: View {
         .sheet(isPresented: $showShareSheet) {
             ShareSheet(items: icsURLsToShare)
         }
-        .onAppear {
-            // Coming back to the summary the same day shows what was written.
-            if let note = store.tomorrowNote,
-               Calendar.current.isDateInToday(note.createdAt) {
-                tomorrowText = note.text
-            }
-        }
-        // Saved on return/focus loss and when leaving, so tapping Start Fresh
-        // never drops what was typed.
-        .onDisappear { store.setTomorrowNote(tomorrowText) }
+        // Anything typed but not yet added is saved when leaving, so tapping
+        // Start Fresh never drops it.
+        .onDisappear { commitTomorrowItem() }
     }
 
     // MARK: - Tomorrow note
 
+    /// Each item is added with Return and shows up below with a checkmark, so
+    /// it's clear it was captured. They appear on the next Resume card.
     private var tomorrowNoteField: some View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Anything you\u{2019}ll forget by tomorrow?", systemImage: "moon.stars")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.secondary)
 
-            TextField("Optional \u{2014} shows on your next Resume card",
-                      text: $tomorrowText, axis: .vertical)
-                .lineLimit(1...3)
+            TextField("Optional \u{2014} type one, then press Return", text: $tomorrowText)
                 .focused($tomorrowFocused)
                 .textFieldStyle(.plain)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
                 .background(Color.pomoSurface, in: RoundedRectangle(cornerRadius: 10))
-                .onSubmit { store.setTomorrowNote(tomorrowText) }
-                .onChange(of: tomorrowFocused) { _, focused in
-                    if !focused { store.setTomorrowNote(tomorrowText) }
+                .onSubmit {
+                    commitTomorrowItem()
+                    tomorrowFocused = true   // ready for the next one
                 }
+                .onChange(of: tomorrowFocused) { _, focused in
+                    if !focused { commitTomorrowItem() }
+                }
+
+            if let items = store.tomorrowNote?.items, !items.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(items, id: \.self) { item in
+                        HStack(alignment: .center, spacing: 8) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(Color.pomoIndigo)
+                            Text(item)
+                                .font(.subheadline)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                            Button {
+                                withAnimation { store.removeTomorrowItem(item) }
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 44, height: 36)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Remove: \(item)")
+                        }
+                        .frame(minHeight: 36)
+                    }
+                }
+                .padding(.horizontal, 4)
+                .animation(.easeInOut(duration: 0.2), value: items)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Adds what's typed as a new item (blank or repeated text is ignored) and
+    /// clears the field either way.
+    private func commitTomorrowItem() {
+        store.addTomorrowItem(tomorrowText)
+        tomorrowText = ""
     }
 
     // MARK: - Private
