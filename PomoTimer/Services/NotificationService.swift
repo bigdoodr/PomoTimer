@@ -36,6 +36,11 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     private var sessionStore: SessionStore?
     private var calendarService: CalendarService?
 
+    /// The one instance. It must exist (and become the notification delegate)
+    /// as soon as the process launches — not when a window appears — because a
+    /// reply to a notification can launch the app in the background with no UI.
+    static let shared = NotificationService()
+
     override init() {
         super.init()
         center.delegate = self

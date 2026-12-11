@@ -1,8 +1,33 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+
+/// Runs at process launch, before any window exists. A reply typed into the
+/// focus-complete notification can launch the app in the background with no
+/// UI at all; the notification delegate and the services it needs must be
+/// ready by the time launch finishes, or iOS holds the reply until the user
+/// opens the app. (The view model, which used to own them, is only created
+/// when a window appears.)
+final class PomoAppDelegate: NSObject, UIApplicationDelegate {
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        NotificationService.shared.configure(
+            sessionStore: SessionStore.shared,
+            calendarService: CalendarService.shared
+        )
+        return true
+    }
+}
+#endif
 
 @main
 struct PomoTimerApp: App {
 
+    #if os(iOS)
+    @UIApplicationDelegateAdaptor(PomoAppDelegate.self) private var appDelegate
+    #endif
     @StateObject private var vm = TimerViewModel()
     @Environment(\.scenePhase) private var scenePhase
 

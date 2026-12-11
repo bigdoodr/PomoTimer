@@ -9,6 +9,10 @@ import Combine
 ///      the system share sheet (ideal for Outlook users).
 @MainActor
 final class CalendarService: ObservableObject {
+    /// Shared with the notification-reply handler, which can run at launch
+    /// before any window (and so before a view model) exists.
+    static let shared = CalendarService()
+
     private let store = EKEventStore()
     @Published private(set) var authorizationStatus: EKAuthorizationStatus = .notDetermined
 

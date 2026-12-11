@@ -41,7 +41,7 @@ final class TimerViewModel: ObservableObject {
 
     // MARK: Services
     let sessionStore: SessionStore
-    let notificationService = NotificationService()
+    let notificationService = NotificationService.shared
     let calendarService: CalendarService
 
     // MARK: Timer internals
@@ -64,7 +64,7 @@ final class TimerViewModel: ObservableObject {
 
     init() {
         self.sessionStore = SessionStore.shared
-        self.calendarService = CalendarService()
+        self.calendarService = CalendarService.shared
         // Give the notification service the dependencies it needs to finalize
         // a recap entered from a notification — possibly at cold launch.
         notificationService.configure(
