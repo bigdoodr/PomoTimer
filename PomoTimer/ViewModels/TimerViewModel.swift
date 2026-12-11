@@ -143,6 +143,9 @@ final class TimerViewModel: ObservableObject {
         endedEarly = false
         phase = .breakTransition
         showBlur()
+        // The recap is handled here now; drop the delivered notification so a
+        // leftover copy (with its own reply field) can't record it again.
+        notificationService.clearFocusNotification()
         #endif
     }
 
@@ -188,6 +191,9 @@ final class TimerViewModel: ObservableObject {
         isContinuingSession = true
         sessionCount -= 1   // will be re-incremented in beginFocusSession
         hideBlur()
+        // The old notification is for the session that just ended; the new
+        // focus run schedules its own.
+        notificationService.clearFocusNotification()
         beginFocusSession(focusMinutes: 5)
     }
 
@@ -203,6 +209,7 @@ final class TimerViewModel: ObservableObject {
         // Persist the completed session — unless a notification reply already
         // recorded it (possible when the recap was restored at launch).
         PendingSession.clear()
+        notificationService.clearFocusNotification()
         if let start = sessionStartDate, let end = sessionEndDate,
            !sessionStore.sessions.contains(where: {
                abs($0.startEpoch - start.timeIntervalSince1970) < 1

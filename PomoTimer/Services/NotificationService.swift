@@ -162,6 +162,14 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         // Load existing sessions first so we append rather than overwrite the
         // recaps file — the app may have been cold-launched just for this reply.
         await sessionStore.load()
+
+        // Already saved (the recap was finished in the app and this is a
+        // leftover copy of the notification): don't record it a second time.
+        if sessionStore.sessions.contains(where: { abs($0.startEpoch - startEpoch) < 1 }) {
+            PendingSession.clear()
+            return
+        }
+
         if let eventID = await calendarService.createEvent(for: session) {
             session.calendarEventIdentifier = eventID
         }
@@ -222,6 +230,14 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     }
 
     // MARK: - Cancel
+
+    /// Removes the focus-complete notification, delivered or still pending.
+    /// Called once its recap is being handled in the app, so a leftover copy
+    /// (with its reply field and break buttons) can't record the session twice.
+    func clearFocusNotification() {
+        center.removePendingNotificationRequests(withIdentifiers: [focusNotificationID])
+        center.removeDeliveredNotifications(withIdentifiers: [focusNotificationID])
+    }
 
     func cancelAll() {
         center.removePendingNotificationRequests(
