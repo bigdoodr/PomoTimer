@@ -12,6 +12,7 @@ struct SettingsView: View {
     @AppStorage(SessionStore.customDailyDirectoryKey) private var customDailyPath: String = ""
     @AppStorage(SessionStore.dailyNoteEnabledKey) private var dailyNoteEnabled = false
     @AppStorage(BriefingService.enabledKey) private var briefingEnabled = false
+    @AppStorage(RecapSuggestionService.enabledKey) private var recapSuggestionsEnabled = false
     @AppStorage(TaskSuggestionStore.remindersEnabledKey) private var remindersEnabled = false
     @AppStorage(TaskSuggestionStore.markdownEnabledKey) private var markdownImportEnabled = false
     @AppStorage(TaskSuggestionStore.tasksPathKey) private var customTasksPath: String = ""
@@ -87,6 +88,7 @@ struct SettingsView: View {
                     // Only offered where the on-device model can run.
                     if BriefingService.isModelAvailable {
                         briefingSection
+                        recapSuggestionsSection
                     }
 
                     calendarSection
@@ -279,6 +281,20 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
             Text("Once a day, Apple Intelligence writes a short summary on your Resume card of what you last worked on and what is still open. It runs entirely on this device, so nothing is sent anywhere, and it only uses what you have recorded in PomoLedger.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var recapSuggestionsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(isOn: $recapSuggestionsEnabled) {
+                Label("Recap Suggestions", systemImage: "sparkles")
+                    .font(.headline)
+                    .foregroundStyle(.secondary)
+            }
+            Text("After you describe a session, Apple Intelligence can suggest a next step and a calendar title. Nothing is filled in for you: tap a suggestion to use it. It runs entirely on this device, uses only your recap, and never suggests anything that looks like a password or access token.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

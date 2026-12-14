@@ -10,7 +10,7 @@ A Pomodoro-style focus timer for iOS, iPadOS, and macOS. PomoLedger tracks focus
 - Continuity between sessions: a Resume card with where you left off, an "I'm tasked to…" list of commitments, a parked list of unfinished threads, and a note to yourself for tomorrow
 - Optional task suggestions from Reminders or a Markdown file or folder (such as an Obsidian vault), read-only
 - A Shortcuts action, "Add Task to PomoLedger", so tasks from Things, Agenda, OmniFocus, or any other app with Shortcuts support can be sent in
-- Optional morning briefing written on-device by Apple Intelligence (iOS/iPadOS/macOS 26 and later, where available)
+- Optional morning briefing, recap suggestions (a next step and a calendar title), and an on-demand weekly review, all written on-device by Apple Intelligence (iOS/iPadOS/macOS 26 and later, where available)
 - Optional daily Markdown note (`YYYY-MM-DD.md`) written to a folder you choose, such as an Obsidian vault
 - Calendar export — add completed sessions directly to a calendar of your choice
 - Optional iCloud sync of session data across your own devices
@@ -68,9 +68,9 @@ If you turn on task suggestions in Settings, PomoLedger can read your open remin
 
 PomoLedger provides an "Add Task to PomoLedger" action for the Shortcuts app. It only adds a task you pass to it to your own list, on your device. Which other apps you connect to it is up to you.
 
-### Morning briefing (optional)
+### Apple Intelligence features (optional)
 
-If you turn on the morning briefing in Settings, PomoLedger uses Apple's on-device Foundation Models framework (Apple Intelligence) to write a short summary of your recent recaps and open tasks. It runs entirely on your device: your text is not sent to the developer, to Apple's servers, or to any third party. It is off by default and only offered on devices where Apple Intelligence is available.
+PomoLedger can use Apple's on-device Foundation Models framework (Apple Intelligence) in three places: a morning briefing summarizing your recent recaps and open tasks, suggestions for a next step and a calendar title after you write a recap, and a "week in review" you ask for from the History screen. All of it runs entirely on your device: your text is not sent to the developer, to Apple's servers, or to any third party. The briefing and recap suggestions are off by default, the weekly review runs only when you tap it, and all three are offered only on devices where Apple Intelligence is available. Suggestions are never applied for you, and anything that looks like a password or access token is never suggested.
 
 ### Notifications
 

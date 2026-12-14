@@ -155,7 +155,7 @@ final class BriefingService {
 
     /// Capitalizes the first letter of the text and of each sentence. The
     /// structured output tends to come back all lowercase.
-    private static func sentenceCased(_ text: String) -> String {
+    static func sentenceCased(_ text: String) -> String {
         var result = ""
         var capitalizeNext = true
         for character in text {

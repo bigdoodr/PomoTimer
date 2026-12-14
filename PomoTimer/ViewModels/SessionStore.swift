@@ -289,6 +289,37 @@ final class SessionStore: ObservableObject {
         writeDailyNote(for: session.date)
     }
 
+    /// Sessions from the last `days` days, today included, oldest first. Looks
+    /// in the current recaps file and in any archived `recaps.*.json` beside
+    /// it, so a week that straddles a rollover is still whole.
+    func recentSessions(days: Int = 7) -> [PomodoroSession] {
+        let calendar = Calendar.current
+        guard let cutoff = calendar.date(
+            byAdding: .day, value: -(days - 1), to: calendar.startOfDay(for: Date())
+        ) else { return [] }
+
+        var all = sessions
+        if let dir = recapsURL?.deletingLastPathComponent(),
+           let files = try? FileManager.default.contentsOfDirectory(
+                at: dir, includingPropertiesForKeys: nil
+           ) {
+            for file in files {
+                let name = file.lastPathComponent
+                guard name.hasPrefix("recaps."), name.hasSuffix(".json"),
+                      name != "recaps.json",
+                      let data = try? Data(contentsOf: file),
+                      let archived = try? JSONDecoder().decode([PomodoroSession].self, from: data)
+                else { continue }
+                all += archived
+            }
+        }
+
+        var seen = Set<UUID>()
+        return all
+            .filter { $0.startDate >= cutoff && seen.insert($0.id).inserted }
+            .sorted { $0.startEpoch < $1.startEpoch }
+    }
+
     func deleteSession(id: UUID) async {
         sessions.removeAll { $0.id == id }
         await persist()

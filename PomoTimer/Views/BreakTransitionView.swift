@@ -19,6 +19,8 @@ struct BreakTransitionView: View {
     @State private var interruptionNote: String = ""
     @State private var nextStep: String = ""
     @State private var editingCalendarTitle: Bool = false
+    /// Optional on-device suggestions for the next step and calendar title.
+    @State private var suggester = RecapSuggestionService()
     @FocusState private var recapFocused: Bool
 
     /// Quick-tap answers to "What pulled you away?" (shown only when the
@@ -193,6 +195,13 @@ struct BreakTransitionView: View {
                 ? vm.currentIntention
                 : defaultCalendarTitle
         }
+        // Suggestions (when turned on) appear after a pause in typing; each new
+        // keystroke cancels the wait and starts it again.
+        .task(id: recap) {
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
+            await suggester.refresh(recap: recap, intention: vm.currentIntention)
+        }
     }
 
     // MARK: - Subviews
@@ -297,7 +306,48 @@ struct BreakTransitionView: View {
                         )
                 )
                 .foregroundStyle(.white)
+
+            // Optional suggestion; nothing is filled in until it's tapped.
+            if let suggestion = suggester.suggestions.nextStep,
+               suggestion != nextStep.trimmingCharacters(in: .whitespacesAndNewlines) {
+                suggestionChip(suggestion) { nextStep = suggestion }
+            }
         }
+    }
+
+    /// A tappable on-device suggestion, in the recap screen's dark style.
+    private func suggestionChip(_ text: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: "sparkles")
+                    .foregroundStyle(Color.pomoMint)
+                Text(text)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                Spacer(minLength: 0)
+                Text("Use")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Color.pomoMint)
+            }
+            .font(.subheadline)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(Color.pomoMint.opacity(0.15))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10)
+                            .strokeBorder(Color.pomoMint.opacity(0.4), lineWidth: 1)
+                    )
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Suggestion: \(text)")
+        .accessibilityHint("Uses this suggestion")
+        .transition(.opacity)
     }
 
     private var calendarTitleSection: some View {
@@ -337,8 +387,15 @@ struct BreakTransitionView: View {
                     .foregroundStyle(.white)
                     .transition(.opacity)
             }
+
+            // Optional suggestion; the title is only changed when it's tapped.
+            if let suggestion = suggester.suggestions.calendarTitle,
+               suggestion != calendarTitle.trimmingCharacters(in: .whitespacesAndNewlines) {
+                suggestionChip(suggestion) { calendarTitle = suggestion }
+            }
         }
         .animation(.easeInOut(duration: 0.2), value: editingCalendarTitle)
+        .animation(.easeInOut(duration: 0.2), value: suggester.suggestions)
     }
 
     // MARK: - Helpers

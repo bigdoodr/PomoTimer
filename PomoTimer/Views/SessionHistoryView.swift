@@ -6,6 +6,8 @@ struct SessionHistoryView: View {
 
     @EnvironmentObject var store: SessionStore
     @Environment(\.dismiss) private var dismiss
+    /// On-demand "week in review"; only offered where the on-device model runs.
+    @State private var weekly = WeeklySummaryService()
 
     // Sessions grouped by date string "YYYY-MM-DD"
     private var grouped: [(date: String, sessions: [PomodoroSession])] {
@@ -26,6 +28,9 @@ struct SessionHistoryView: View {
                     )
                 } else {
                     List {
+                        if BriefingService.isModelAvailable {
+                            Section("Week in review") { weekInReview }
+                        }
                         ForEach(grouped, id: \.date) { group in
                             Section(header: Text(formattedDate(group.date))) {
                                 ForEach(group.sessions) { session in
@@ -47,6 +52,87 @@ struct SessionHistoryView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
+            }
+            // Reuse today's summary if no session has been recorded since.
+            .onAppear { weekly.loadCached(store: store) }
+        }
+    }
+
+    // MARK: - Week in review
+
+    @ViewBuilder
+    private var weekInReview: some View {
+        switch weekly.state {
+        case .idle:
+            Button {
+                Task { await weekly.generate(store: store) }
+            } label: {
+                Label("Summarize the last 7 days", systemImage: "sparkles")
+            }
+            .buttonStyle(.borderless)
+            Text("Written on this device from your recaps. Nothing leaves it.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+        case .working:
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("Writing your summary\u{2026}")
+                    .foregroundStyle(.secondary)
+            }
+
+        case .ready(let summary):
+            VStack(alignment: .leading, spacing: 10) {
+                Text(summary.statsLine)
+                    .font(.subheadline.weight(.semibold))
+                Text(summary.overview)
+                    .font(.subheadline)
+                if !summary.highlights.isEmpty {
+                    bulletBlock("Highlights", summary.highlights)
+                }
+                if !summary.carryOver.isEmpty {
+                    bulletBlock("Carrying over", summary.carryOver)
+                }
+                HStack {
+                    ShareLink(item: summary.shareText) {
+                        Label("Share", systemImage: "square.and.arrow.up")
+                    }
+                    .buttonStyle(.borderless)
+                    Spacer()
+                    Button("Regenerate") {
+                        Task { await weekly.generate(store: store) }
+                    }
+                    .buttonStyle(.borderless)
+                }
+                .font(.subheadline)
+            }
+            .padding(.vertical, 4)
+
+        case .empty:
+            Text("No sessions in the last 7 days.")
+                .foregroundStyle(.secondary)
+
+        case .failed:
+            Text("Couldn\u{2019}t write a summary right now.")
+                .foregroundStyle(.secondary)
+            Button("Try again") {
+                Task { await weekly.generate(store: store) }
+            }
+            .buttonStyle(.borderless)
+        }
+    }
+
+    private func bulletBlock(_ title: String, _ items: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            ForEach(items, id: \.self) { item in
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("\u{2022}")
+                    Text(item)
+                }
+                .font(.subheadline)
             }
         }
     }
