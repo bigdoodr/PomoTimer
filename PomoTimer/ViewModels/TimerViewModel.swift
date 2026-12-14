@@ -80,6 +80,7 @@ final class TimerViewModel: ObservableObject {
     func beginFocusSession(focusMinutes: Int, intention: String = "") {
         self.focusMinutes = focusMinutes
         sessionCount += 1
+        PendingBreak.clear()   // a new focus run supersedes any earlier break
 
         if !isContinuingSession {
             sessionStartDate = Date()
@@ -167,6 +168,17 @@ final class TimerViewModel: ObservableObject {
 
     /// Called internally when the focus countdown reaches zero.
     private func focusTimerExpired() {
+        #if os(iOS)
+        // The app was suspended while the session ended, and a reply typed into
+        // the notification already saved it (that clears the pending session).
+        // Don't show the recap again: carry on with the break it started.
+        if PendingSession.load() == nil {
+            notificationService.clearFocusNotification()
+            LiveActivityManager.shared.end()
+            if !resumePendingBreakIfNeeded() { phase = .setup }
+            return
+        }
+        #endif
         // Handled in-app — drop the actionable notification so the recap can't
         // also be logged from the notification (which would double-record it).
         notificationService.cancelAll()
@@ -258,14 +270,59 @@ final class TimerViewModel: ObservableObject {
             start: Date(),
             end: Date().addingTimeInterval(TimeInterval(breakMinutes * 60))
         )
+        // So reopening the app after it was closed can pick the break back up.
+        PendingBreak(
+            endEpoch: Date().addingTimeInterval(TimeInterval(breakMinutes * 60)).timeIntervalSince1970,
+            minutes: breakMinutes,
+            sessionNumber: sessionCount
+        ).save()
         // Blur stays on during the break screen (already shown from transition)
         phase = .takingBreak
     }
 
     // MARK: - Break phase
 
+    /// Shows a break that is still running — one started from a notification
+    /// reply (which can't start a Live Activity), or from before the app was
+    /// closed — with the time that's left, and starts its Live Activity now
+    /// that the app is in the foreground. Returns false when there is nothing
+    /// to resume (no break, or it already ended).
+    @discardableResult
+    func resumePendingBreakIfNeeded() -> Bool {
+        #if os(iOS)
+        guard let pending = PendingBreak.load() else { return false }
+        let end = Date(timeIntervalSince1970: pending.endEpoch)
+        let remaining = end.timeIntervalSinceNow
+        guard remaining > 1 else {
+            PendingBreak.clear()   // it ended while the app was away
+            return false
+        }
+        // Don't interrupt a recap, summary, or a break that's already showing.
+        guard phase == .setup || phase == .focus else { return false }
+
+        cancelTimer()   // a stale focus countdown, if one was still ticking
+        breakMinutes = pending.minutes
+        sessionCount = pending.sessionNumber
+        scheduleTimer(seconds: Int(remaining.rounded())) { [weak self] in
+            self?.breakTimerExpired()
+        }
+        // The break-complete notification was scheduled when the break began.
+        LiveActivityManager.shared.start(
+            isBreak: true,
+            sessionNumber: pending.sessionNumber,
+            start: end.addingTimeInterval(-TimeInterval(pending.minutes * 60)),
+            end: end
+        )
+        phase = .takingBreak
+        return true
+        #else
+        return false
+        #endif
+    }
+
     /// User taps "Skip Break".
     func skipBreak() {
+        PendingBreak.clear()
         cancelTimer()
         notificationService.cancelAll()
         LiveActivityManager.shared.end()
@@ -275,6 +332,7 @@ final class TimerViewModel: ObservableObject {
 
     /// Called internally when the break countdown reaches zero.
     private func breakTimerExpired() {
+        PendingBreak.clear()
         notificationService.cancelAll()
         LiveActivityManager.shared.end()
         hideBlur()
@@ -303,6 +361,7 @@ final class TimerViewModel: ObservableObject {
     }
 
     func endDay() {
+        PendingBreak.clear()
         LiveActivityManager.shared.end()
         // Refresh today's Markdown note. A session saved just before this (the
         // "No Break" path) writes it again itself once its save completes.
@@ -318,6 +377,7 @@ final class TimerViewModel: ObservableObject {
     func resetForNewDay() {
         cancelTimer()
         PendingSession.clear()
+        PendingBreak.clear()
         LiveActivityManager.shared.end()
         sessionCount = 0
         totalFocusMinutesToday = 0

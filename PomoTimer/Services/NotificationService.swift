@@ -184,6 +184,13 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
 
         // Continue the Messages-style loop: notify when the break finishes.
         scheduleBreakComplete(in: TimeInterval(breakMinutes * 60))
+        // A Live Activity can't be started from here (the app isn't in the
+        // foreground), so remember the break; opening the app shows what's left.
+        PendingBreak(
+            endEpoch: Date().addingTimeInterval(TimeInterval(breakMinutes * 60)).timeIntervalSince1970,
+            minutes: breakMinutes,
+            sessionNumber: sessionNumber
+        ).save()
     }
 
     // MARK: - Authorization

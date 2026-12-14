@@ -43,6 +43,9 @@ struct PomoTimerApp: App {
                     // iOS: reopen on the recap if a session ended while the
                     // app wasn't running.
                     vm.restorePendingSessionIfNeeded()
+                    // iOS: a break that began from a notification reply (or
+                    // before the app was closed) shows its remaining time.
+                    vm.resumePendingBreakIfNeeded()
                     await vm.notificationService.requestAuthorization()
                     // Cold launch: clear any Live Activity left over from a
                     // session that finished while the app wasn't running.
