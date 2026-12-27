@@ -16,6 +16,7 @@ A Pomodoro-style focus timer for iOS, iPadOS, and macOS. PomoLedger tracks focus
 - Optional iCloud sync of session data across your own devices
 - Live Activity / Dynamic Island countdown (iOS/iPadOS)
 - Menu bar mini-player during focus sessions (macOS)
+- Hyper Focus Mode: bring up to three apps to the front for the focus session and dim everything else (macOS)
 
 ## Platforms & Requirements
 
@@ -38,7 +39,7 @@ Found a bug or have a feature request? Open an issue on this repository, or reac
 
 ## Privacy Policy
 
-_Last updated: September 6, 2026_
+_Last updated: December 27, 2026_
 
 This section serves as PomoLedger's privacy policy for App Store purposes.
 
@@ -71,6 +72,10 @@ PomoLedger provides an "Add Task to PomoLedger" action for the Shortcuts app. It
 ### Apple Intelligence features (optional)
 
 PomoLedger can use Apple's on-device Foundation Models framework (Apple Intelligence) in three places: a morning briefing summarizing your recent recaps and open tasks, suggestions for a next step and a calendar title after you write a recap, and a "week in review" you ask for from the History screen. All of it runs entirely on your device: your text is not sent to the developer, to Apple's servers, or to any third party. The briefing and recap suggestions are off by default, the weekly review runs only when you tap it, and all three are offered only on devices where Apple Intelligence is available. Suggestions are never applied for you, and anything that looks like a password or access token is never suggested.
+
+### Hyper Focus Mode (optional, macOS)
+
+If you turn on Hyper Focus Mode, PomoLedger shows the apps you have open so you can pick up to three, and during a focus session it checks the order of the windows on screen so it can dim everything behind those apps. It never reads window titles or contents. Only your chosen apps are remembered, on your Mac, and nothing is sent to the developer or any third party. It is off by default.
 
 ### Notifications
 
