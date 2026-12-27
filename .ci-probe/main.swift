@@ -28,7 +28,7 @@ Task { @MainActor in
         .init(bundleID: "com.apple.calculator", name: "Calculator")]), forKey: HyperFocusManager.appsKey)
     let m = HyperFocusManager.shared
     m.begin(); await wait(6); dump("1 begin (TextEdit+Calculator)"); await wait(4)
-    await open("com.apple.ScriptEditor2"); await wait(3); dump("2 switched to unchosen Script Editor"); await wait(3)
+    await open("com.apple.finder"); await wait(3); dump("2 switched to unchosen Finder"); await wait(3)
     await open("com.apple.calculator"); await wait(4); dump("3 back to Calculator"); await wait(4)
     m.toggleDimming(); await wait(1); dump("4 paused dimming=\(m.isDimming)")
     m.toggleDimming(); await wait(4); dump("5 resumed"); await wait(8)

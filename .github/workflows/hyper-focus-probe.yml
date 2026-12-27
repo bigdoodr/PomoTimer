@@ -34,11 +34,11 @@ jobs:
           codesign -d --entitlements - Probe.app
           echo one > /tmp/one.txt; echo two > /tmp/two.txt
           open -a Calculator; open -a TextEdit /tmp/one.txt /tmp/two.txt; sleep 4
-          open -a "Script Editor" /tmp/one.txt; open /tmp; sleep 4
+          open -a Dictionary; open /tmp; sleep 4
           open -n -W --stderr "$PWD/probe.log" Probe.app &
           P=$!
           for i in $(seq 1 14); do sleep 3; screencapture -x shots/$(printf %02d $i).png || true
-            if grep -q '5 resumed' probe.log 2>/dev/null && [ -z "$C" ]; then C=1; osascript -e 'tell application "System Events" to click at {1000, 700}' || true; fi
+            if grep -q '5 resumed' probe.log 2>/dev/null && [ -z "$C" ]; then C=1; echo CLICK >> probe.log; osascript -e 'tell application "System Events" to click at {1000, 700}' || true; fi
           done
           wait $P || true
           cat probe.log
@@ -54,6 +54,8 @@ jobs:
           defaults write $BID hyperFocusEnabled -bool true
           defaults write $BID hyperFocusApps -data $HEX
           codesign -s - --force --deep "$APP"; open "$APP"; sleep 8; screencapture -x shots/app-setup.png
-      - uses: actions/upload-artifact@v4
+      - name: Screenshots as text
         if: always()
-        with: { name: shots, path: shots }
+        run: |
+          set +x
+          for f in shots/*.png; do sips -Z 1000 -s format jpeg -s formatOptions 45 "$f" --out /tmp/o.jpg >/dev/null; echo "@@IMG $(basename $f .png) $(base64 -i /tmp/o.jpg | tr -d '\n')"; done
