@@ -105,6 +105,9 @@ final class TimerViewModel: ObservableObject {
         )
         savePendingSession(end: Date().addingTimeInterval(TimeInterval(focusMinutes * 60)))
         phase = .focus
+        #if os(macOS)
+        HyperFocusManager.shared.begin()
+        #endif
     }
 
     // MARK: - Pending session (recover a recap after the app was killed)
@@ -511,6 +514,8 @@ final class TimerViewModel: ObservableObject {
 
     private func showBlur() {
         #if os(macOS)
+        // The focus session is over: drop its dimming before the recap's.
+        HyperFocusManager.shared.end()
         ScreenBlurManager.shared.showBlur()
         // Grow the (possibly mini-player–sized or docked) window back to a
         // comfortable, centered size so the recap editor is fully usable.

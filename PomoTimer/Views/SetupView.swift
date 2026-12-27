@@ -123,6 +123,11 @@ struct SetupView: View {
                 }
                 .padding(.horizontal, 4)
 
+                #if os(macOS)
+                HyperFocusSection()
+                    .padding(.horizontal, 4)
+                #endif
+
                 // Resume card — where the last session left off
                 // Shows the last session's resume lines (until dismissed) plus
                 // any open commitments (until checked off).

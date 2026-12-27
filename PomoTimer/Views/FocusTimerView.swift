@@ -16,6 +16,7 @@ struct FocusTimerView: View {
 #if os(macOS)
     /// Persisted so the user's mini-player preference survives across sessions.
     @AppStorage("pomoMiniPlayer") private var isMiniPlayer: Bool = false
+    @ObservedObject private var hyperFocus = HyperFocusManager.shared
 #endif
 
     var body: some View {
@@ -116,18 +117,22 @@ struct FocusTimerView: View {
             min(width * 0.88, 400)
         }
 #if os(macOS)
-        // Mini-player toggle, tucked in the top-trailing corner.
+        // Dimming and mini-player toggles, tucked in the top-trailing corner.
         .overlay(alignment: .topTrailing) {
-            Button {
-                setMiniPlayer(true)
-            } label: {
-                Image(systemName: "arrow.down.right.and.arrow.up.left")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(.secondary)
+            HStack(spacing: 14) {
+                dimmingToggle
+
+                Button {
+                    setMiniPlayer(true)
+                } label: {
+                    Image(systemName: "arrow.down.right.and.arrow.up.left")
+                }
+                .help("Mini Player")
             }
             .buttonStyle(.plain)
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(.secondary)
             .padding(12)
-            .help("Mini Player")
         }
 #endif
     }
@@ -172,6 +177,8 @@ struct FocusTimerView: View {
             Spacer(minLength: 0)
 
             VStack(spacing: 10) {
+                dimmingToggle
+
                 Button {
                     setMiniPlayer(false)
                 } label: {
@@ -193,6 +200,23 @@ struct FocusTimerView: View {
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Pauses and resumes Hyper Focus dimming; only shown when this session
+    /// uses it.
+    @ViewBuilder
+    private var dimmingToggle: some View {
+        if hyperFocus.isActive {
+            let title = hyperFocus.isDimming ? "Pause Hyper Focus" : "Resume Hyper Focus"
+            Button {
+                hyperFocus.toggleDimming()
+            } label: {
+                Image(systemName: "scope")
+                    .foregroundStyle(hyperFocus.isDimming ? Color.pomoIndigo : .secondary)
+            }
+            .help(title)
+            .accessibilityLabel(title)
+        }
     }
 
     /// Toggle mini-player mode and resize the window to match.
