@@ -249,8 +249,9 @@ final class HyperFocusManager: ObservableObject {
         return run.lowerBound > 0 || !visible.isSubset(of: Set(windows[run].map(\.pid)))
     }
 
-    /// Keeps the dimming directly behind the chosen apps' front windows. With no such window on this Space (all closed, minimized, or the
-    /// user moved to another Space) nothing is dimmed.
+    /// Keeps the dimming directly behind the chosen apps' front windows. With
+    /// no such window on this Space (all closed, minimized, or the user moved
+    /// to another Space) nothing is dimmed.
     private func updatePanelOrder() {
         guard isDimming else { return }
         let panelNumbers = Set(panels.map(\.windowNumber))
