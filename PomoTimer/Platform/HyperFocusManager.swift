@@ -21,8 +21,11 @@ struct HyperFocusApp: Codable, Identifiable, Hashable {
 /// order of on-screen windows need no permission at all.
 ///
 /// The dimming panels sit at the *normal* window level, ordered directly
-/// behind the rearmost window of the chosen apps. Anything the chosen apps
-/// open later therefore appears in front of the dimming on its own.
+/// behind the chosen apps' windows at the front. Anything the chosen apps open
+/// later therefore appears in front of the dimming on its own. A chosen app's
+/// window that is still buried behind other apps stays dimmed until it is
+/// brought forward (Window menu, Command-`), because dimming behind it would
+/// leave those other apps bright as well.
 @MainActor
 final class HyperFocusManager: ObservableObject {
 
@@ -145,9 +148,15 @@ final class HyperFocusManager: ObservableObject {
         raiseTask = Task { [weak self] in
             for app in ordered {
                 guard !Task.isCancelled else { return }
-                let isRunning = !NSRunningApplication
-                    .runningApplications(withBundleIdentifier: app.bundleID).isEmpty
-                guard isRunning || launchingMissingApps,
+                let running = NSRunningApplication
+                    .runningApplications(withBundleIdentifier: app.bundleID).first
+                // Only honored while PomoLedger is the active app, but then it
+                // brings all of the app's windows forward, not just one.
+                if let running {
+                    NSApp.yieldActivation(to: running)
+                    running.activate(from: .current, options: .activateAllWindows)
+                }
+                guard running != nil || launchingMissingApps,
                       let url = NSWorkspace.shared
                           .urlForApplication(withBundleIdentifier: app.bundleID)
                 else { continue }
@@ -184,7 +193,7 @@ final class HyperFocusManager: ObservableObject {
             // The window order settles slightly after the notification.
             try? await Task.sleep(for: .milliseconds(150))
             guard let self, self.isDimming, Date() > self.ignoreActivationsUntil else { return }
-            if self.hasOtherAppAboveTargets() {
+            if self.needsRaising() {
                 self.raiseTargets(focusing: bundleID, launchingMissingApps: false)
             } else {
                 self.updatePanelOrder()
@@ -220,25 +229,34 @@ final class HyperFocusManager: ObservableObject {
         })
     }
 
-    private func hasOtherAppAboveTargets() -> Bool {
-        let windows = onScreenWindows()
-        let pids = targetPIDs
-        guard let rearmost = windows.lastIndex(where: { pids.contains($0.pid) }) else { return false }
-        let ownPID = ProcessInfo.processInfo.processIdentifier
-        return windows[..<rearmost].contains { window in
-            window.pid != ownPID && !pids.contains(window.pid)
-                && NSRunningApplication(processIdentifier: window.pid)?.activationPolicy == .regular
-        }
+    /// The chosen apps' windows that are in front with nothing else mixed in,
+    /// as a range into `windows`. An app the user switched to on purpose may
+    /// sit in front of them.
+    private func frontRun(in windows: [ScreenWindow], pids: Set<pid_t>) -> ClosedRange<Int>? {
+        guard let first = windows.firstIndex(where: { pids.contains($0.pid) }) else { return nil }
+        let end = windows[first...].firstIndex { !pids.contains($0.pid) } ?? windows.endIndex
+        return first...(end - 1)
     }
 
-    /// Keeps the dimming directly behind the rearmost window of the chosen
-    /// apps. With no such window on this Space (all closed, minimized, or the
+    /// True when some chosen app has windows here but none of them is in the
+    /// front run, or another app is still in front of it.
+    private func needsRaising() -> Bool {
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let windows = onScreenWindows().filter { $0.pid != ownPID }
+        let pids = targetPIDs
+        guard let run = frontRun(in: windows, pids: pids) else { return false }
+        let visible = Set(windows.map(\.pid)).intersection(pids)
+        return run.lowerBound > 0 || !visible.isSubset(of: Set(windows[run].map(\.pid)))
+    }
+
+    /// Keeps the dimming directly behind the chosen apps' front windows. With no such window on this Space (all closed, minimized, or the
     /// user moved to another Space) nothing is dimmed.
     private func updatePanelOrder() {
         guard isDimming else { return }
-        let windows = onScreenWindows()
-        let pids = targetPIDs
-        guard let rearmost = windows.lastIndex(where: { pids.contains($0.pid) }) else {
+        let panelNumbers = Set(panels.map(\.windowNumber))
+        let all = onScreenWindows()
+        let windows = all.filter { !panelNumbers.contains($0.number) }
+        guard let run = frontRun(in: windows, pids: targetPIDs) else {
             panels.forEach { $0.orderOut(nil) }
             return
         }
@@ -252,14 +270,15 @@ final class HyperFocusManager: ObservableObject {
         }
 
         // Leave the order alone when it is already right.
-        let panelNumbers = Set(panels.map(\.windowNumber))
-        let directlyBehind = windows[(rearmost + 1)...].prefix(panels.count).map(\.number)
-        guard Set(directlyBehind) != panelNumbers else { return }
+        let rearmost = windows[run.upperBound].number
+        let directlyBehind = all.drop { $0.number != rearmost }.dropFirst()
+            .prefix(panels.count).map(\.number)
+        guard Set(directlyBehind) != Set(panels.map(\.windowNumber)) else { return }
 
         for panel in panels {
             let isAppearing = !panel.isVisible
             if isAppearing { panel.alphaValue = 0 }
-            panel.order(.below, relativeTo: windows[rearmost].number)
+            panel.order(.below, relativeTo: rearmost)
             if isAppearing {
                 NSAnimationContext.runAnimationGroup { context in
                     context.duration = 0.35
