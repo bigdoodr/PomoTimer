@@ -1,0 +1,59 @@
+name: hyper-focus-probe
+on:
+  push:
+    branches: [claude/project-thread-cv0l6c]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Mac app
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild -project PomoLedger.xcodeproj -scheme PomoLedger -destination 'generic/platform=macOS' -derivedDataPath /tmp/dd CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E 'error:|warning: .*HyperFocus|HyperFocus.*warning|BUILD' | sort -u
+      - name: Build iOS app
+        run: |
+          set -o pipefail
+          xcodebuild -project PomoLedger.xcodeproj -scheme PomoLedger -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/ddi CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E 'error:|BUILD' | sort -u
+      - name: Probe in the sandbox
+        run: |
+          set -x
+          mkdir -p shots Probe.app/Contents/MacOS
+          swiftc -swift-version 5 -default-isolation MainActor -target arm64-apple-macos14.0 PomoTimer/Platform/HyperFocusManager.swift .ci-probe/main.swift -o Probe.app/Contents/MacOS/Probe
+          cat > Probe.app/Contents/Info.plist <<P
+          <?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.probe.hyperfocus</string><key>CFBundleExecutable</key><string>Probe</string><key>CFBundleName</key><string>Probe</string><key>CFBundlePackageType</key><string>APPL</string><key>LSMinimumSystemVersion</key><string>14.0</string></dict></plist>
+          P
+          cat > sb.plist <<P
+          <?xml version="1.0"?><plist version="1.0"><dict><key>com.apple.security.app-sandbox</key><true/></dict></plist>
+          P
+          codesign -s - --entitlements sb.plist Probe.app
+          codesign -d --entitlements - Probe.app
+          echo one > /tmp/one.txt; echo two > /tmp/two.txt
+          open -a Calculator; open -a TextEdit /tmp/one.txt /tmp/two.txt; sleep 4
+          open -a "Script Editor" /tmp/one.txt; open /tmp; sleep 4
+          open -n -W --stderr "$PWD/probe.log" Probe.app &
+          P=$!
+          for i in $(seq 1 14); do sleep 3; screencapture -x shots/$(printf %02d $i).png || true
+            if grep -q '5 resumed' probe.log 2>/dev/null && [ -z "$C" ]; then C=1; osascript -e 'tell application "System Events" to click at {1000, 700}' || true; fi
+          done
+          wait $P || true
+          cat probe.log
+      - name: Real app screenshots
+        if: always()
+        run: |
+          killall TextEdit Calculator "Script Editor" || true
+          APP=$(ls -d /tmp/dd/Build/Products/Debug/*.app | head -1)
+          defaults write rocks.scruggsfam.PomoTimer hyperFocusEnabled -bool true
+          defaults read "$APP/Contents/Info" CFBundleIdentifier
+          BID=$(defaults read "$APP/Contents/Info" CFBundleIdentifier)
+          HEX=$(printf '[{"bundleID":"com.apple.TextEdit","name":"TextEdit"},{"bundleID":"com.apple.calculator","name":"Calculator"}]' | xxd -p | tr -d '\n')
+          defaults write $BID hyperFocusEnabled -bool true
+          defaults write $BID hyperFocusApps -data $HEX
+          codesign -s - --force --deep "$APP"; open "$APP"; sleep 8; screencapture -x shots/app-setup.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: shots }
