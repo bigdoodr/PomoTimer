@@ -146,25 +146,28 @@ final class HyperFocusManager: ObservableObject {
         ignoreActivationsUntil = .distantFuture
 
         raiseTask = Task { [weak self] in
-            for app in ordered {
-                guard !Task.isCancelled else { return }
-                let running = NSRunningApplication
-                    .runningApplications(withBundleIdentifier: app.bundleID).first
-                // Only honored while PomoLedger is the active app, but then it
-                // brings all of the app's windows forward, not just one.
-                if let running {
-                    NSApp.yieldActivation(to: running)
-                    running.activate(from: .current, options: .activateAllWindows)
+            for pass in 1...2 {
+                // The second pass covers an app whose window didn't come
+                // forward the first time, e.g. because it was still launching.
+                if pass == 2 {
+                    try? await Task.sleep(for: .milliseconds(300))
+                    guard self?.needsRaising() == true else { break }
                 }
-                guard running != nil || launchingMissingApps,
-                      let url = NSWorkspace.shared
-                          .urlForApplication(withBundleIdentifier: app.bundleID)
-                else { continue }
-                let configuration = NSWorkspace.OpenConfiguration()
-                configuration.activates = true
-                configuration.addsToRecentItems = false
-                _ = try? await NSWorkspace.shared.openApplication(at: url, configuration: configuration)
-                await Self.waitUntilFrontmost(app.bundleID)
+                for app in ordered {
+                    guard !Task.isCancelled else { return }
+                    let isRunning = !NSRunningApplication
+                        .runningApplications(withBundleIdentifier: app.bundleID).isEmpty
+                    guard isRunning || launchingMissingApps,
+                          let url = NSWorkspace.shared
+                              .urlForApplication(withBundleIdentifier: app.bundleID)
+                    else { continue }
+                    let configuration = NSWorkspace.OpenConfiguration()
+                    configuration.activates = true
+                    configuration.addsToRecentItems = false
+                    _ = try? await NSWorkspace.shared
+                        .openApplication(at: url, configuration: configuration)
+                    await Self.waitUntilFrontmost(app.bundleID)
+                }
             }
             guard !Task.isCancelled, let self else { return }
             self.ignoreActivationsUntil = Date().addingTimeInterval(0.5)
