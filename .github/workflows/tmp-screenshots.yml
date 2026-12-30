@@ -1,0 +1,29 @@
+name: tmp-screenshots
+on:
+  push:
+    branches: [claude/project-thread-y08dbw]
+permissions:
+  contents: read
+jobs:
+  shots:
+    strategy:
+      fail-fast: false
+      matrix:
+        prefix: [iphone69, ipad13, mac]
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Capture
+        env:
+          PREFIX: ${{ matrix.prefix }}
+          BUILD_ARGS: CODE_SIGNING_ALLOWED=NO
+          WAIT: 10
+        run: |
+          xcodebuild -version; sw_vers; xcrun simctl list devices available | grep -E 'Pro Max|13-inch' || true
+          OUT=$PWD/raw zsh scripts/capture_screenshots.sh
+      - name: Images as text
+        if: always()
+        run: |
+          set +x
+          for f in raw/*.png; do echo "@@IMG $(basename $f)"; base64 -i "$f" | fold -w 4000 | sed 's/^/@@/'; echo; echo "@@END"; done

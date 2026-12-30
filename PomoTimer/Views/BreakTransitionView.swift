@@ -185,8 +185,16 @@ struct BreakTransitionView: View {
             }
         }
         .onAppear {
-            recapFocused = true
             calendarTitle = defaultCalendarTitle
+            #if DEBUG
+            if ScreenshotMode.isOn {
+                recap = ScreenshotMode.recapText
+                nextStep = ScreenshotMode.nextStep
+                interruptionChoice = "Meeting"
+                return   // no keyboard over the form
+            }
+            #endif
+            recapFocused = true
         }
         .onChange(of: intentionAchieved) { _, achieved in
             // Auto-fill the title from the intention when the user marks it

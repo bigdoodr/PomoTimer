@@ -31,6 +31,10 @@ struct PomoTimerApp: App {
     @StateObject private var vm = TimerViewModel()
     @Environment(\.scenePhase) private var scenePhase
 
+    #if DEBUG
+    init() { ScreenshotMode.prepare() }
+    #endif
+
     var body: some Scene {
         WindowGroup {
             ContentView()
@@ -40,6 +44,17 @@ struct PomoTimerApp: App {
                 .environmentObject(vm.calendarService)
                 .task {
                     await vm.sessionStore.load()
+                    #if DEBUG
+                    // App Store captures: open on the requested screen and
+                    // skip anything that prompts or restores real state.
+                    if let scene = ScreenshotMode.scene {
+                        vm.showScreenshotScene(scene)
+                        #if os(macOS)
+                        await ScreenshotMode.captureWindow()
+                        #endif
+                        return
+                    }
+                    #endif
                     // iOS: reopen on the recap if a session ended while the
                     // app wasn't running.
                     vm.restorePendingSessionIfNeeded()

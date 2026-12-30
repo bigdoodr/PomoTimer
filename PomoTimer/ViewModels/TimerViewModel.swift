@@ -529,3 +529,36 @@ final class TimerViewModel: ObservableObject {
         #endif
     }
 }
+
+#if DEBUG
+extension TimerViewModel {
+    /// Puts the app on one App Store screen, with the countdown standing still.
+    func showScreenshotScene(_ scene: ScreenshotMode.Scene) {
+        sessionCount = 4
+        focusMinutes = 25
+        currentIntention = ScreenshotMode.intention
+        switch scene {
+        case .resume, .suggestions, .week, .hyperfocus:
+            sessionCount = 0
+            currentIntention = ""
+            phase = .setup
+        case .focus:
+            secondsRemaining = 17 * 60 + 24
+            phase = .focus
+        case .recap:
+            sessionEndDate = Date()
+            sessionStartDate = Date().addingTimeInterval(-18 * 60)
+            endedEarly = true
+            phase = .breakTransition
+            #if os(macOS)
+            MacWindowManager.shared.growForRecap()
+            #endif
+        case .summary:
+            phase = .summary
+            #if os(macOS)
+            MacWindowManager.shared.growForSummary()
+            #endif
+        }
+    }
+}
+#endif

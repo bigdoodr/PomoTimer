@@ -51,6 +51,9 @@ final class CalendarService: ObservableObject {
     }
 
     var isAuthorized: Bool {
+        #if DEBUG
+        if ScreenshotMode.isOn { return true }
+        #endif
         if #available(iOS 17.0, macOS 14.0, *) {
             return EKEventStore.authorizationStatus(for: .event) == .fullAccess
         } else {
