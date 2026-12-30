@@ -10,7 +10,8 @@ jobs:
       fail-fast: false
       matrix:
         prefix: [iphone69, ipad13, mac]
-    runs-on: xcode-27
+        os: [macos-26, macos-15]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -20,6 +21,7 @@ jobs:
           BUILD_ARGS: CODE_SIGNING_ALLOWED=NO
           WAIT: 10
         run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | grep -vi beta | sort -V | tail -1)"
           xcodebuild -version; sw_vers; xcrun simctl list devices available | grep -E 'Pro Max|13-inch' || true
           OUT=$PWD/raw zsh scripts/capture_screenshots.sh
       - name: Images as text
