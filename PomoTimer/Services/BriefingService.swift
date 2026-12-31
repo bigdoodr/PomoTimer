@@ -52,6 +52,9 @@ final class BriefingService {
 
     /// True only when the on-device model can answer right now.
     nonisolated static var isModelAvailable: Bool {
+        #if DEBUG
+        if ScreenshotMode.isOn { return true }
+        #endif
         #if canImport(FoundationModels)
         if #available(iOS 26, macOS 26, *) {
             return SystemLanguageModel.default.isAvailable
@@ -68,6 +71,10 @@ final class BriefingService {
             briefing = nil
             return
         }
+
+        #if DEBUG
+        if ScreenshotMode.isOn { briefing = ScreenshotMode.briefing; return }
+        #endif
 
         let today = Self.dayString(Date())
         guard defaults.string(forKey: Self.dismissedKey) != today else {

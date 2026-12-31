@@ -56,6 +56,11 @@ struct SessionHistoryView: View {
             // Reuse today's summary if no session has been recorded since.
             .onAppear { weekly.loadCached(store: store) }
         }
+        #if os(macOS)
+        // A list has no height of its own, so without this the sheet opens
+        // showing only its title and the Done button.
+        .frame(minWidth: 420, idealWidth: 440, minHeight: 480, idealHeight: 600)
+        #endif
     }
 
     // MARK: - Week in review

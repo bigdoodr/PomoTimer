@@ -476,7 +476,10 @@ final class SessionStore: ObservableObject {
     /// The file or folder chosen in Settings as a source of open `- [ ]`
     /// tasks, or nil if none is set.
     var tasksSourceURL: URL? {
-        resolveBookmark(
+        #if DEBUG
+        if ScreenshotMode.isOn { return ScreenshotMode.tasksURL }
+        #endif
+        return resolveBookmark(
             dataKey: TaskSuggestionStore.tasksBookmarkKey,
             pathKey: TaskSuggestionStore.tasksPathKey,
             cached: &tasksScopedURL
@@ -494,6 +497,9 @@ final class SessionStore: ObservableObject {
     /// if the user has not yet chosen a folder. The app never falls back to a
     /// system-chosen location.
     private func resolveStorageURL() -> URL? {
+        #if DEBUG
+        if ScreenshotMode.isOn { return ScreenshotMode.directory.appendingPathComponent(filename) }
+        #endif
         guard let dir = resolveBookmark(
             dataKey: Self.customJSONBookmarkKey,
             pathKey: Self.customJSONDirectoryKey,

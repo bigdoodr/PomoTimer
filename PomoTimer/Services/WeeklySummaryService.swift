@@ -83,6 +83,12 @@ final class WeeklySummaryService {
 
     /// Shows today's summary again if nothing has been recorded since.
     func loadCached(store: SessionStore) {
+        #if DEBUG
+        if ScreenshotMode.isOn {
+            state = .ready(ScreenshotMode.weeklySummary(for: store.recentSessions()))
+            return
+        }
+        #endif
         guard case .idle = state,
               let data = UserDefaults.standard.data(forKey: Self.cacheKey),
               let cached = try? Self.decoder.decode(Cached.self, from: data),

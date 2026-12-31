@@ -31,7 +31,7 @@ struct SetupView: View {
     /// every build. Existing users then see the settings tip, with
     /// `whatsNewTipText`, on up to `whatsNewMaxShows` Setup screens (fewer if
     /// they tap it); new installs see the first-launch tip instead.
-    private static let whatsNewID = "continuity-2026-12.3"
+    static let whatsNewID = "continuity-2026-12.3"
     private static let whatsNewMaxShows = 3
     private static let whatsNewTipText =
         "New: task suggestions, daily notes, Shortcuts and a morning briefing. Tap to set them up"
@@ -220,6 +220,14 @@ struct SetupView: View {
             Task { await store.load() }
         }
         .onAppear {
+            #if DEBUG
+            if ScreenshotMode.scene == .week {
+                Task {
+                    while store.sessions.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
+                    showHistory = true
+                }
+            }
+            #endif
             #if os(macOS)
             // Defer a tick so the window exists on cold launch.
             Task { @MainActor in MacWindowManager.shared.ensureSetupSize() }
