@@ -56,7 +56,8 @@ if [[ "$PREFIX" == mac ]]; then
     num=${entry%%:*}; scene=${entry#*:}
     file="$OUT/mac_${num}_${scene}.png"
     log=$(mktemp)
-    open -n -F --stdout "$log" "$DD/Build/Products/Debug/PomoLedger.app" --args -screenshotScene "$scene"
+    open -n -F --stdout "$log" "$DD/Build/Products/Debug/PomoLedger.app" --args -screenshotScene "$scene" \
+      -AppleShowScrollBars WhenScrolling
     window=""
     for _ in {1..60}; do
       window=$(sed -n 's/^POMOLEDGER_WINDOW=//p' "$log")
