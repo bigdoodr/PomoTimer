@@ -21,7 +21,9 @@ struct BreakTransitionView: View {
     @State private var editingCalendarTitle: Bool = false
     /// Optional on-device suggestions for the next step and calendar title.
     @State private var suggester = RecapSuggestionService()
+    @State private var commitmentDraft = CommitmentQuickAddView.Draft()
     @FocusState private var recapFocused: Bool
+    @Environment(\.displayFold) private var fold
 
     /// Quick-tap answers to "What pulled you away?" (shown only when the
     /// session was ended early).
@@ -42,146 +44,23 @@ struct BreakTransitionView: View {
             Color.black.opacity(0.72)
                 .ignoresSafeArea()
 
-            GeometryReader { proxy in
-            ScrollView {
-                VStack(spacing: 16) {
-                    Spacer(minLength: 0)
-
-                    // Completion badge
-                    VStack(spacing: 8) {
-                        Image(systemName: "checkmark.seal.fill")
-                            .font(.system(size: 40))
-                            .symbolRenderingMode(.palette)
-                            .foregroundStyle(.white, Color.pomoRed, Color.pomoMint)
-
-                        Text("Session \(vm.sessionCount) Complete!")
-                            .font(.title2.bold())
-                            .foregroundStyle(.white)
-
-                        Text("You focused for **\(vm.elapsedFocusMinutes) min**. Nice work.")
-                            .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.8))
-                            .multilineTextAlignment(.center)
+            if let fold {
+                FoldSplit(fold: fold) {
+                    // The recap leads: it's the one thing that has to be filled in.
+                    FoldPane {
+                        recapSection
+                        sessionSections
+                        followUpSections
                     }
-                    .padding(.top, 8)
-
-                    // Intention section (only shown when one was set)
-                    if !vm.currentIntention.isEmpty {
-                        intentionSection
+                } second: {
+                    FoldPane {
+                        completionBadge
+                        breakLengthSection
+                        actionButtons
                     }
-
-                    // Interruption reason (only when the session was ended early)
-                    if vm.endedEarly {
-                        interruptionSection
-                    }
-
-                    // Recap editor
-                    VStack(alignment: .leading, spacing: 8) {
-                        Label("What did you work on?", systemImage: "pencil.line")
-                            .font(.headline)
-                            .foregroundStyle(.white)
-
-                        TextEditor(text: $recap)
-                            .focused($recapFocused)
-                            .frame(minHeight: 64)
-                            .padding(12)
-                            .background(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .fill(.white.opacity(0.12))
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 12)
-                                            .strokeBorder(.white.opacity(0.25), lineWidth: 1)
-                                    )
-                            )
-                            .foregroundStyle(.white)
-                            .scrollContentBackground(.hidden)
-                            .overlay(alignment: .topLeading) {
-                                if recap.isEmpty {
-                                    Text("Describe what you accomplished\u{2026}")
-                                        .foregroundStyle(.white.opacity(0.35))
-                                        .padding(.top, 20)
-                                        .padding(.leading, 16)
-                                        .allowsHitTesting(false)
-                                }
-                            }
-                    }
-
-                    // Where I left off / next step (optional)
-                    nextStepSection
-
-                    // Commitments ("I'm tasked to…")
-                    CommitmentQuickAddView(store: vm.sessionStore, onDark: true)
-
-                    // Calendar event title
-                    calendarTitleSection
-
-                    // Break length picker
-                    VStack(alignment: .leading, spacing: 8) {
-                        Label("Break Length", systemImage: "cup.and.saucer")
-                            .font(.headline)
-                            .foregroundStyle(.white)
-
-                        Picker("Break Length", selection: $selectedBreakMinutes) {
-                            ForEach(breakOptions, id: \.minutes) { opt in
-                                Text(opt.label).tag(opt.minutes)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .background(
-                            RoundedRectangle(cornerRadius: 10)
-                                .fill(.white.opacity(0.15))
-                        )
-                        .accentColor(.white)
-                    }
-
-                    // Action buttons
-                    VStack(spacing: 12) {
-                        Button {
-                            recapFocused = false
-                            vm.startBreak(
-                                recap: recap,
-                                breakMinutes: selectedBreakMinutes,
-                                calendarTitle: calendarTitle.trimmingCharacters(in: .whitespacesAndNewlines),
-                                intentionAchieved: intentionAchieved,
-                                interruptionReason: interruptionReason,
-                                nextStep: nextStep.trimmingCharacters(in: .whitespacesAndNewlines)
-                            )
-                        } label: {
-                            Label(
-                                selectedBreakMinutes == 0 ? "Done for Now" : "Start Break",
-                                systemImage: selectedBreakMinutes == 0 ? "checkmark" : "play.fill"
-                            )
-                                .font(.headline)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 14)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.pomoMint)
-                        .cornerRadius(14)
-                        .disabled(recap.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-
-                        Button {
-                            vm.requestFiveMoreMinutes()
-                        } label: {
-                            Label("5 More Minutes", systemImage: "plus.circle")
-                                .font(.subheadline)
-                                .foregroundStyle(.white.opacity(0.7))
-                        }
-                        .buttonStyle(.plain)
-                    }
-
-                    Spacer(minLength: 0)
                 }
-                .padding(.vertical, 20)
-                .frame(minHeight: proxy.size.height)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            }
-            .containerRelativeFrame(.horizontal) { width, _ in
-                width * 0.88
+            } else {
+                singleColumn
             }
         }
         .onAppear {
@@ -196,6 +75,7 @@ struct BreakTransitionView: View {
             #endif
             recapFocused = true
         }
+        .onDisappear { commitmentDraft.commit(to: vm.sessionStore) }
         .onChange(of: intentionAchieved) { _, achieved in
             // Auto-fill the title from the intention when the user marks it
             // achieved; reset to the default when they uncheck it.
@@ -212,7 +92,171 @@ struct BreakTransitionView: View {
         }
     }
 
+    private var singleColumn: some View {
+        GeometryReader { proxy in
+        ScrollView {
+            VStack(spacing: 16) {
+                Spacer(minLength: 0)
+
+                completionBadge
+                sessionSections
+                recapSection
+                followUpSections
+                breakLengthSection
+                actionButtons
+
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 20)
+            .frame(minHeight: proxy.size.height)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        }
+        .containerRelativeFrame(.horizontal) { width, _ in
+            width * 0.88
+        }
+    }
+
     // MARK: - Subviews
+
+    private var completionBadge: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "checkmark.seal.fill")
+                .font(.system(size: 40))
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(.white, Color.pomoRed, Color.pomoMint)
+            Text("Session \(vm.sessionCount) Complete!")
+                .font(.title2.bold())
+                .foregroundStyle(.white)
+            Text("You focused for **\(vm.elapsedFocusMinutes) min**. Nice work.")
+                .font(.subheadline)
+                .foregroundStyle(.white.opacity(0.8))
+                .multilineTextAlignment(.center)
+        }
+        .padding(.top, 8)
+    }
+
+    /// How the session went: its intention and what cut it short.
+    @ViewBuilder
+    private var sessionSections: some View {
+        // Intention section (only shown when one was set)
+        if !vm.currentIntention.isEmpty {
+            intentionSection
+        }
+        // Interruption reason (only when the session was ended early)
+        if vm.endedEarly {
+            interruptionSection
+        }
+    }
+
+    private var recapSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label("What did you work on?", systemImage: "pencil.line")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                // Folded like a laptop, the keyboard covers the buttons below the fold.
+                if recapFocused, fold?.runsAcross == true {
+                    Spacer()
+                    Button("Done") { recapFocused = false }
+                        .font(.headline)
+                        .foregroundStyle(Color.pomoMint)
+                        .buttonStyle(.plain)
+                }
+            }
+            TextEditor(text: $recap)
+                .focused($recapFocused)
+                .frame(minHeight: 64)
+                .padding(12)
+                .background(
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(.white.opacity(0.12))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .strokeBorder(.white.opacity(0.25), lineWidth: 1)
+                        )
+                )
+                .foregroundStyle(.white)
+                .scrollContentBackground(.hidden)
+                .overlay(alignment: .topLeading) {
+                    if recap.isEmpty {
+                        Text("Describe what you accomplished\u{2026}")
+                            .foregroundStyle(.white.opacity(0.35))
+                            .padding(.top, 20)
+                            .padding(.leading, 16)
+                            .allowsHitTesting(false)
+                    }
+                }
+        }
+    }
+
+    @ViewBuilder
+    private var followUpSections: some View {
+        // Where I left off / next step (optional)
+        nextStepSection
+        // Commitments ("I'm tasked to…")
+        CommitmentQuickAddView(store: vm.sessionStore, draft: $commitmentDraft, onDark: true)
+        // Calendar event title
+        calendarTitleSection
+    }
+
+    private var breakLengthSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Break Length", systemImage: "cup.and.saucer")
+                .font(.headline)
+                .foregroundStyle(.white)
+            Picker("Break Length", selection: $selectedBreakMinutes) {
+                ForEach(breakOptions, id: \.minutes) { opt in
+                    Text(opt.label).tag(opt.minutes)
+                }
+            }
+            .pickerStyle(.menu)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(.white.opacity(0.15))
+            )
+            .accentColor(.white)
+        }
+    }
+
+    private var actionButtons: some View {
+        VStack(spacing: 12) {
+            Button {
+                recapFocused = false
+                vm.startBreak(
+                    recap: recap,
+                    breakMinutes: selectedBreakMinutes,
+                    calendarTitle: calendarTitle.trimmingCharacters(in: .whitespacesAndNewlines),
+                    intentionAchieved: intentionAchieved,
+                    interruptionReason: interruptionReason,
+                    nextStep: nextStep.trimmingCharacters(in: .whitespacesAndNewlines)
+                )
+            } label: {
+                Label(
+                    selectedBreakMinutes == 0 ? "Done for Now" : "Start Break",
+                    systemImage: selectedBreakMinutes == 0 ? "checkmark" : "play.fill"
+                )
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.pomoMint)
+            .cornerRadius(14)
+            .disabled(recap.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button {
+                vm.requestFiveMoreMinutes()
+            } label: {
+                Label("5 More Minutes", systemImage: "plus.circle")
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.7))
+            }
+            .buttonStyle(.plain)
+        }
+    }
 
     private var intentionSection: some View {
         VStack(alignment: .leading, spacing: 10) {

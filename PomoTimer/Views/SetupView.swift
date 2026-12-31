@@ -7,6 +7,7 @@ struct SetupView: View {
 
     @EnvironmentObject var vm: TimerViewModel
     @EnvironmentObject var store: SessionStore
+    @Environment(\.displayFold) private var fold
 
     @State private var selectedMinutes: Int = 25
     @State private var intention: String = ""
@@ -63,134 +64,40 @@ struct SetupView: View {
     ]
 
     var body: some View {
-        GeometryReader { proxy in
-        ScrollViewReader { scroller in
-        ScrollView {
-            VStack(spacing: 22) {
-                Spacer(minLength: 0)
-
-                // Announcement row at the very top, above the logo, so a longer
-                // message never overlaps it.
-                if showSettingsTip {
-                    settingsTipBubble
-                        .transition(.opacity.combined(with: .move(edge: .top)))
-                }
-
-                // Header
-                ZStack(alignment: .topTrailing) {
-                    VStack(spacing: 8) {
-                        Image(systemName: "timer")
-                            .font(.system(size: 52, weight: .light))
-                            .foregroundStyle(Color.pomoIndigo)
-
-                        Text("PomoLedger")
-                            .font(.largeTitle.bold())
-
-                        Text("Ready to focus?")
-                            .font(.title3)
-                            .foregroundStyle(.secondary)
+        Group {
+            if let fold {
+                // Tapping something in the lists fills in the intention across the fold.
+                FoldSplit(fold: fold) {
+                    FoldPane(spacing: 22) {
+                        tipAndHeader
+                        durationSection
+                        intentionField
                     }
-                    .frame(maxWidth: .infinity)
-
-                    Button {
-                        dismissTip()
-                        showSettings = true
-                    } label: {
-                        Image(systemName: "gearshape")
-                            .font(.title3)
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.top, 8)
-
-                // Duration picker
-                VStack(alignment: .leading, spacing: 12) {
-                    Label("Focus Duration", systemImage: "clock")
-                        .font(.headline)
-                        .foregroundStyle(.secondary)
-
-                    Picker("Focus Duration", selection: $selectedMinutes) {
-                        ForEach(durationOptions, id: \.minutes) { opt in
-                            Text(opt.label).tag(opt.minutes)
+                } second: {
+                    scrollingList(spacing: 16) { workLists }
+                        .safeAreaInset(edge: .bottom, spacing: 0) {
+                            startButton
+                                .padding(.horizontal, 24)
+                                .padding(.vertical, 12)
+                                .frame(maxWidth: 520)
                         }
-                    }
-                    .pickerStyle(.menu)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .background(Color.pomoSurface, in: RoundedRectangle(cornerRadius: 12))
                 }
-                .padding(.horizontal, 4)
+            } else {
+                scrollingList(spacing: 22) {
+                    tipAndHeader
+                    durationSection
 
-                #if os(macOS)
-                HyperFocusSection()
-                    .padding(.horizontal, 4)
-                #endif
+                    #if os(macOS)
+                    HyperFocusSection()
+                        .padding(.horizontal, 4)
+                    #endif
 
-                // Resume card — where the last session left off
-                // Shows the last session's resume lines (until dismissed) plus
-                // any open commitments (until checked off).
-                let resume = visibleResume
-                if let briefing = briefingService.briefing {
-                    briefingCard(briefing)
+                    workLists
                 }
-                if resume != nil || !store.openCommitments.isEmpty
-                    || !store.parkedItems.isEmpty || store.tomorrowNote != nil {
-                    resumeCard(
-                        resume,
-                        commitments: store.openCommitments,
-                        parked: store.parkedItems,
-                        note: store.tomorrowNote
-                    )
-                }
-
-                // First run: explain the folder; its button is in the pinned bar.
-                if !store.hasConfiguredStorage {
-                    folderRequiredPrompt
-                }
-
-                // Suggestions from Reminders / Markdown. The Intention field and
-                // Start button they feed live in the pinned bar below.
-                suggestionList
-                    .padding(.horizontal, 4)
-
-                // Subtle history link
-                if !store.sessions.isEmpty {
-                    Button {
-                        showHistory = true
-                    } label: {
-                        Label(
-                            "\(store.sessions.count) session\(store.sessions.count == 1 ? "" : "s") recorded",
-                            systemImage: "clock.arrow.circlepath"
-                        )
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                Spacer(minLength: 0)
-
-                // Target for the "More" hint's scroll-to-end.
-                Color.clear.frame(height: 1).id(Self.bottomID)
+                // Pinned outside the scroll view, so starting a session never needs scrolling.
+                .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 20)
-            .frame(maxWidth: 520)
-            .frame(maxWidth: .infinity)
-            .frame(minHeight: proxy.size.height)
         }
-        .modifier(MoreBelowDetector(hasMore: $hasMoreBelow))
-        // Scroll bars that hide themselves give no clue that there is more:
-        // fade the bottom edge and offer a "More" button until the end is reached.
-        .overlay(alignment: .bottom) {
-            if hasMoreBelow { moreHint(scroller) }
-        }
-        }
-        }
-        // Pinned outside the scroll view, so starting a session never needs scrolling.
-        .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
         .sheet(isPresented: $showHistory) {
             SessionHistoryView()
         }
@@ -255,6 +162,137 @@ struct SetupView: View {
                     showSettingsTip = true
                 }
             }
+        }
+    }
+
+    // MARK: - Pieces shared by the single-column and folded layouts
+
+    private func scrollingList<Content: View>(
+        spacing: CGFloat, @ViewBuilder content: () -> Content
+    ) -> some View {
+        let content = content()
+        return GeometryReader { proxy in
+        ScrollViewReader { scroller in
+        ScrollView {
+            VStack(spacing: spacing) {
+                Spacer(minLength: 0)
+
+                content
+
+                Spacer(minLength: 0)
+
+                // Target for the "More" hint's scroll-to-end.
+                Color.clear.frame(height: 1).id(Self.bottomID)
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 20)
+            .frame(maxWidth: 520)
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: proxy.size.height)
+        }
+        .modifier(MoreBelowDetector(hasMore: $hasMoreBelow))
+        // Scroll bars that hide themselves give no clue that there is more:
+        // fade the bottom edge and offer a "More" button until the end is reached.
+        .overlay(alignment: .bottom) {
+            if hasMoreBelow { moreHint(scroller) }
+        }
+        }
+        }
+    }
+
+    @ViewBuilder
+    private var tipAndHeader: some View {
+        // Announcement row at the very top, above the logo, so a longer
+        // message never overlaps it.
+        if showSettingsTip {
+            settingsTipBubble
+                .transition(.opacity.combined(with: .move(edge: .top)))
+        }
+        // Header
+        ZStack(alignment: .topTrailing) {
+            VStack(spacing: 8) {
+                Image(systemName: "timer")
+                    .font(.system(size: 52, weight: .light))
+                    .foregroundStyle(Color.pomoIndigo)
+                Text("PomoLedger")
+                    .font(.largeTitle.bold())
+                Text("Ready to focus?")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity)
+            Button {
+                dismissTip()
+                showSettings = true
+            } label: {
+                Image(systemName: "gearshape")
+                    .font(.title3)
+                    .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.top, 8)
+    }
+
+    private var durationSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Focus Duration", systemImage: "clock")
+                .font(.headline)
+                .foregroundStyle(.secondary)
+            Picker("Focus Duration", selection: $selectedMinutes) {
+                ForEach(durationOptions, id: \.minutes) { opt in
+                    Text(opt.label).tag(opt.minutes)
+                }
+            }
+            .pickerStyle(.menu)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(Color.pomoSurface, in: RoundedRectangle(cornerRadius: 12))
+        }
+        .padding(.horizontal, 4)
+    }
+
+    /// Everything to pick work from: briefing, Resume, suggestions and history.
+    @ViewBuilder
+    private var workLists: some View {
+        // Resume card — where the last session left off
+        // Shows the last session's resume lines (until dismissed) plus
+        // any open commitments (until checked off).
+        let resume = visibleResume
+        if let briefing = briefingService.briefing {
+            briefingCard(briefing)
+        }
+        if resume != nil || !store.openCommitments.isEmpty
+            || !store.parkedItems.isEmpty || store.tomorrowNote != nil {
+            resumeCard(
+                resume,
+                commitments: store.openCommitments,
+                parked: store.parkedItems,
+                note: store.tomorrowNote
+            )
+        }
+        // First run: explain the folder; its button is in the pinned bar.
+        if !store.hasConfiguredStorage {
+            folderRequiredPrompt
+        }
+        // Suggestions from Reminders / Markdown. The Intention field and
+        // Start button they feed live in the pinned bar below.
+        suggestionList
+            .padding(.horizontal, 4)
+        // Subtle history link
+        if !store.sessions.isEmpty {
+            Button {
+                showHistory = true
+            } label: {
+                Label(
+                    "\(store.sessions.count) session\(store.sessions.count == 1 ? "" : "s") recorded",
+                    systemImage: "clock.arrow.circlepath"
+                )
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -404,39 +442,8 @@ struct SetupView: View {
     /// Intention field and the Start button, pinned to the bottom edge.
     private var bottomBar: some View {
         VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 8) {
-                Label("Intention", systemImage: "target")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary)
-
-                TextField("What will you focus on? (optional)", text: $intention)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
-                    .background(Color.pomoSurface, in: RoundedRectangle(cornerRadius: 12))
-            }
-            .padding(.horizontal, 4)
-
-            if store.hasConfiguredStorage {
-                Button {
-                    // Park the Resume item if this is a different task,
-                    // or pick up a parked one, before the session starts.
-                    store.handleSessionStart(intention: intention, resume: visibleResume)
-                    vm.beginFocusSession(
-                        focusMinutes: selectedMinutes,
-                        intention: intention.trimmingCharacters(in: .whitespacesAndNewlines)
-                    )
-                } label: {
-                    Label("Start Focusing", systemImage: "play.fill")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(Color.pomoIndigo)
-                .cornerRadius(14)
-            } else {
-                folderChooseButton
-            }
+            intentionField
+            startButton
         }
         .padding(.horizontal, 24)
         .padding(.top, 10)
@@ -445,6 +452,44 @@ struct SetupView: View {
         .frame(maxWidth: .infinity)
         .background(.bar)
         .overlay(alignment: .top) { Divider() }
+    }
+
+    private var intentionField: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Intention", systemImage: "target")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+            TextField("What will you focus on? (optional)", text: $intention)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .background(Color.pomoSurface, in: RoundedRectangle(cornerRadius: 12))
+        }
+        .padding(.horizontal, 4)
+    }
+
+    @ViewBuilder
+    private var startButton: some View {
+        if store.hasConfiguredStorage {
+            Button {
+                // Park the Resume item if this is a different task,
+                // or pick up a parked one, before the session starts.
+                store.handleSessionStart(intention: intention, resume: visibleResume)
+                vm.beginFocusSession(
+                    focusMinutes: selectedMinutes,
+                    intention: intention.trimmingCharacters(in: .whitespacesAndNewlines)
+                )
+            } label: {
+                Label("Start Focusing", systemImage: "play.fill")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(Color.pomoIndigo)
+            .cornerRadius(14)
+        } else {
+            folderChooseButton
+        }
     }
 
     /// A fade over the bottom edge plus a "More" button, shown while there is

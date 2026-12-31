@@ -47,6 +47,7 @@ struct ContentView: View {
             }
         }
         .animation(.easeInOut(duration: 0.3), value: vm.phase)
+        .readsDisplayFold()
         .onReceive(
             NotificationCenter.default.publisher(for: .pomoAppForeground)
         ) { _ in

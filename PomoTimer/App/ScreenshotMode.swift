@@ -14,6 +14,8 @@ enum ScreenshotMode {
 
     nonisolated enum Scene: String, CaseIterable {
         case resume, suggestions, focus, recap, week, summary
+        /// Not in the App Store set; for checking layouts.
+        case pause, next
         /// Mac only: Setup with Hyper Focus Mode turned on.
         case hyperfocus
     }
