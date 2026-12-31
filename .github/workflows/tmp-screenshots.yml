@@ -9,8 +9,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        prefix: [iphone69, ipad13, mac]
-        os: [macos-26, macos-15]
+        prefix: [mac]
+        os: [xcode-27, macos-26, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
