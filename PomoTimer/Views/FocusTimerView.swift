@@ -12,6 +12,7 @@ import SwiftUI
 struct FocusTimerView: View {
 
     @EnvironmentObject var vm: TimerViewModel
+    @Environment(\.displayFold) private var fold
 
 #if os(macOS)
     /// Persisted so the user's mini-player preference survives across sessions.
@@ -36,7 +37,19 @@ struct FocusTimerView: View {
             }
         }
 #else
-        fullLayout
+        if let fold {
+            FoldSplit(fold: fold) {
+                FoldRing { ring(diameter: $0) }
+            } second: {
+                FoldPane(spacing: 24) {
+                    sessionBadge
+                    status
+                    endButton
+                }
+            }
+        } else {
+            fullLayout
+        }
 #endif
     }
 
@@ -46,69 +59,13 @@ struct FocusTimerView: View {
         VStack(spacing: 28) {
             Spacer()
 
-            // Session badge
-            HStack(spacing: 6) {
-                Image(systemName: "brain.head.profile")
-                    .font(.caption)
-                Text("Session \(vm.sessionCount)")
-                    .font(.caption.weight(.semibold))
-            }
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 5)
-            .background(Color.pomoSurface, in: Capsule())
+            sessionBadge
 
-            // Big countdown ring
-            ZStack {
-                Circle()
-                    .stroke(Color.pomoIndigo.opacity(0.15), lineWidth: 10)
+            ring(diameter: 220)
 
-                Circle()
-                    .trim(from: 0, to: 1 - vm.timerProgress)
-                    .stroke(
-                        Color.pomoIndigo,
-                        style: StrokeStyle(lineWidth: 10, lineCap: .round)
-                    )
-                    .rotationEffect(.degrees(-90))
-                    .animation(.linear(duration: 1), value: vm.timerProgress)
+            status
 
-                VStack(spacing: 4) {
-                    Text(vm.timerDisplay)
-                        .font(.system(size: 54, weight: .thin, design: .monospaced))
-                        .monospacedDigit()
-                        .contentTransition(.numericText(countsDown: true))
-
-                    Text("\(vm.focusMinutes) min session")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .frame(width: 220, height: 220)
-
-            // Status label
-            Text("Focusing 🧐")
-                .font(.title3.weight(.medium))
-
-            // Intention (shown only when one was set for this session)
-            if !vm.currentIntention.isEmpty {
-                Text(vm.currentIntention)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(Color.pomoSurface, in: RoundedRectangle(cornerRadius: 10))
-            }
-
-            // End early button
-            Button(role: .destructive) {
-                vm.endFocusEarly()
-            } label: {
-                Label("End Session Early", systemImage: "stop.circle")
-                    .font(.subheadline)
-            }
-            .buttonStyle(.bordered)
-            .tint(.secondary)
+            endButton
 
             Spacer()
         }
@@ -135,6 +92,74 @@ struct FocusTimerView: View {
             .padding(12)
         }
 #endif
+    }
+
+    // MARK: - Pieces shared by the full and folded layouts
+
+    private var sessionBadge: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "brain.head.profile")
+                .font(.caption)
+            Text("Session \(vm.sessionCount)")
+                .font(.caption.weight(.semibold))
+        }
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+        .background(Color.pomoSurface, in: Capsule())
+    }
+
+    /// The countdown; its text grows with it.
+    private func ring(diameter: CGFloat) -> some View {
+        ZStack {
+            Circle()
+                .stroke(Color.pomoIndigo.opacity(0.15), lineWidth: 10)
+            Circle()
+                .trim(from: 0, to: 1 - vm.timerProgress)
+                .stroke(
+                    Color.pomoIndigo,
+                    style: StrokeStyle(lineWidth: 10, lineCap: .round)
+                )
+                .rotationEffect(.degrees(-90))
+                .animation(.linear(duration: 1), value: vm.timerProgress)
+            VStack(spacing: 4) {
+                Text(vm.timerDisplay)
+                    .font(.system(size: diameter * 54 / 220, weight: .thin, design: .monospaced))
+                    .monospacedDigit()
+                    .contentTransition(.numericText(countsDown: true))
+                Text("\(vm.focusMinutes) min session")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: diameter, height: diameter)
+    }
+
+    @ViewBuilder
+    private var status: some View {
+        Text("Focusing 🧐")
+            .font(.title3.weight(.medium))
+        // Intention (shown only when one was set for this session)
+        if !vm.currentIntention.isEmpty {
+            Text(vm.currentIntention)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(Color.pomoSurface, in: RoundedRectangle(cornerRadius: 10))
+        }
+    }
+
+    private var endButton: some View {
+        Button(role: .destructive) {
+            vm.endFocusEarly()
+        } label: {
+            Label("End Session Early", systemImage: "stop.circle")
+                .font(.subheadline)
+        }
+        .buttonStyle(.bordered)
+        .tint(.secondary)
     }
 
 #if os(macOS)

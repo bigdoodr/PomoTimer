@@ -553,6 +553,11 @@ extension TimerViewModel {
             #if os(macOS)
             MacWindowManager.shared.growForRecap()
             #endif
+        case .pause:
+            secondsRemaining = 3 * 60 + 12
+            phase = .takingBreak
+        case .next:
+            phase = .continuePrompt
         case .summary:
             phase = .summary
             #if os(macOS)

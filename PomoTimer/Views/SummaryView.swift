@@ -13,92 +13,53 @@ struct SummaryView: View {
     @State private var showShareSheet = false
     @State private var icsURLsToShare: [URL] = []
     @State private var tomorrowText = ""
+    @State private var commitmentDraft = CommitmentQuickAddView.Draft()
+    @Environment(\.displayFold) private var fold
     @FocusState private var tomorrowFocused: Bool
 
     var body: some View {
+        Group {
+            if let fold {
+                FoldSplit(fold: fold) {
+                    FoldPane {
+                        header
+                        notes
+                    }
+                } second: {
+                    FoldPane {
+                        stats
+                        storageInfo
+                        exportButton
+                        startFreshButton
+                    }
+                }
+            } else {
+                singleColumn
+            }
+        }
+        .sheet(isPresented: $showShareSheet) {
+            ShareSheet(items: icsURLsToShare)
+        }
+        // Anything typed but not yet added is saved when leaving, so tapping
+        // Start Fresh never drops it.
+        .onDisappear {
+            commitTomorrowItem()
+            commitmentDraft.commit(to: store)
+        }
+    }
+
+    private var singleColumn: some View {
         GeometryReader { proxy in
         ScrollView {
             VStack(spacing: 14) {
                 Spacer(minLength: 0)
 
-                // Trophy header
-                VStack(spacing: 8) {
-                    Image(systemName: "trophy.circle.fill")
-                        .font(.system(size: 56, weight: .light))
-                        .foregroundStyle(.yellow)
-                        .shadow(color: .yellow.opacity(0.4), radius: 16)
-
-                    Text("Great Work!")
-                        .font(.largeTitle.bold())
-
-                    Text("You crushed it today.")
-                        .font(.title3)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.top, 8)
-
-                // Stats cards
-                HStack(spacing: 16) {
-                    StatCard(
-                        value: "\(todaySessions.count)",
-                        label: "Sessions",
-                        icon: "flame.fill",
-                        color: .pomoRed
-                    )
-                    StatCard(
-                        value: "\(todaySessions.reduce(0) { $0 + $1.durationMinutes })",
-                        label: "Minutes focused",
-                        icon: "clock.fill",
-                        color: .pomoIndigo
-                    )
-                }
-
-                // Storage info
-                VStack(alignment: .leading, spacing: 6) {
-                    storageRow(
-                        icon: "doc.text.fill",
-                        label: "Recaps saved",
-                        detail: recapsSavedDetail
-                    )
-                    storageRow(
-                        icon: "calendar.badge.plus",
-                        label: "Calendar events",
-                        detail: calendarService.isAuthorized ? "Added to Calendar.app" : "Not connected"
-                    )
-                }
-                .padding(12)
-                .background(Color.pomoSurface, in: RoundedRectangle(cornerRadius: 14))
-
-                // Commitments ("I'm tasked to…")
-                CommitmentQuickAddView(store: store)
-
-                // Note for tomorrow's Resume card
-                tomorrowNoteField
-
-                // Export ICS files for Outlook
-                Button {
-                    exportICSFiles()
-                } label: {
-                    Label("Export .ics for Outlook", systemImage: "square.and.arrow.up")
-                        .font(.subheadline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                }
-                .buttonStyle(.bordered)
-                .tint(Color.pomoIndigo)
-
-                // Start a new day
-                Button {
-                    vm.resetForNewDay()
-                } label: {
-                    Label("Start Fresh", systemImage: "arrow.clockwise")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(Color.pomoIndigo)
-                .cornerRadius(14)
+                header
+                stats
+                storageInfo
+                notes
+                exportButton
+                startFreshButton
 
                 Spacer(minLength: 0)
             }
@@ -110,12 +71,96 @@ struct SummaryView: View {
         .containerRelativeFrame(.horizontal) { width, _ in
             min(width * 0.88, 520)
         }
-        .sheet(isPresented: $showShareSheet) {
-            ShareSheet(items: icsURLsToShare)
+    }
+
+    // MARK: - Pieces shared by the single-column and folded layouts
+
+    private var header: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "trophy.circle.fill")
+                .font(.system(size: 56, weight: .light))
+                .foregroundStyle(.yellow)
+                .shadow(color: .yellow.opacity(0.4), radius: 16)
+            Text("Great Work!")
+                .font(.largeTitle.bold())
+            Text("You crushed it today.")
+                .font(.title3)
+                .foregroundStyle(.secondary)
         }
-        // Anything typed but not yet added is saved when leaving, so tapping
-        // Start Fresh never drops it.
-        .onDisappear { commitTomorrowItem() }
+        .padding(.top, 8)
+    }
+
+    private var stats: some View {
+        HStack(spacing: 16) {
+            StatCard(
+                value: "\(todaySessions.count)",
+                label: "Sessions",
+                icon: "flame.fill",
+                color: .pomoRed
+            )
+            StatCard(
+                value: "\(todaySessions.reduce(0) { $0 + $1.durationMinutes })",
+                label: "Minutes focused",
+                icon: "clock.fill",
+                color: .pomoIndigo
+            )
+        }
+    }
+
+    private var storageInfo: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            storageRow(
+                icon: "doc.text.fill",
+                label: "Recaps saved",
+                detail: recapsSavedDetail
+            )
+            storageRow(
+                icon: "calendar.badge.plus",
+                label: "Calendar events",
+                detail: calendarService.isAuthorized ? "Added to Calendar.app" : "Not connected"
+            )
+        }
+        .padding(12)
+        .background(Color.pomoSurface, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    /// Everything on this screen that's typed.
+    @ViewBuilder
+    private var notes: some View {
+        // Commitments ("I'm tasked to…")
+        CommitmentQuickAddView(store: store, draft: $commitmentDraft)
+
+        // Note for tomorrow's Resume card
+        tomorrowNoteField
+    }
+
+    /// Export ICS files for Outlook
+    private var exportButton: some View {
+        Button {
+            exportICSFiles()
+        } label: {
+            Label("Export .ics for Outlook", systemImage: "square.and.arrow.up")
+                .font(.subheadline)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+        }
+        .buttonStyle(.bordered)
+        .tint(Color.pomoIndigo)
+    }
+
+    /// Start a new day
+    private var startFreshButton: some View {
+        Button {
+            vm.resetForNewDay()
+        } label: {
+            Label("Start Fresh", systemImage: "arrow.clockwise")
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(Color.pomoIndigo)
+        .cornerRadius(14)
     }
 
     // MARK: - Tomorrow note
