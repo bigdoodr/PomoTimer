@@ -20,6 +20,7 @@ jobs:
           p='PomoTimer/Views/BreakTransitionView.swift'; s=open(p).read()
           a='        .onChange(of: fold == nil) { _, _ in\n'; assert a in s
           s=s.replace(a,'        .onChange(of: recapFocused, initial: true) { a, b in print("DIAG", Date().timeIntervalSince1970, "focus", a, b) }\n        .onChange(of: fold, initial: true) { a, b in print("DIAG", Date().timeIntervalSince1970, "fold", a as Any, b as Any) }\n        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("UIKeyboardDidShowNotification"))) { _ in print("DIAG", Date().timeIntervalSince1970, "keyboard shown") }\n        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("UIKeyboardDidHideNotification"))) { _ in print("DIAG", Date().timeIntervalSince1970, "keyboard hidden") }\n'+a)
+          s=s.replace('            calendarTitle = defaultCalendarTitle\n            #if DEBUG','            setvbuf(stdout, nil, _IONBF, 0)\n            calendarTitle = defaultCalendarTitle\n            #if DEBUG'); assert 'setvbuf' in s
           open(p,'w').write(s)
           PY
           U=$(xcrun simctl list devices available | grep -m1 'iPhone Duo (' | grep -oE '[0-9A-F-]{36}')
