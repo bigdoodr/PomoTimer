@@ -7,6 +7,8 @@
 # Run from the repo:
 #   iPhone 6.9":  zsh scripts/capture_screenshots.sh
 #   iPad 13":     PREFIX=ipad13 zsh scripts/capture_screenshots.sh
+#   iPhone Duo:   PREFIX=duo_outer zsh scripts/capture_screenshots.sh
+#                 PREFIX=duo_inner zsh scripts/capture_screenshots.sh   (unfold the simulator first)
 #   Mac:          PREFIX=mac zsh scripts/capture_screenshots.sh
 #   Some scenes:  SCENES="01:resume 04:recap" zsh scripts/capture_screenshots.sh
 #   Other device: DEVICE_NAME="iPhone 17 Pro Max" zsh scripts/capture_screenshots.sh
@@ -23,9 +25,12 @@ WAIT=${WAIT:-6}
 BUILD_ARGS=(${=BUILD_ARGS:-})
 SCENE_ARRAY=(${=SCENES:-01:resume 02:focus 03:recap 04:suggestions 05:week 06:summary})
 
+DISPLAY_ARG=()   # the Duo has two screens, so simctl must be told which one
 case "$PREFIX" in
   iphone69) MATCH="iPhone .* Pro Max"; EXPECT="1320x2868" ;;
   ipad13)   MATCH="iPad Pro 13-inch.*"; EXPECT="2064x2752" ;;
+  duo_outer) MATCH="iPhone Duo"; EXPECT="1398x2034"; DISPLAY_ARG=(--display=1) ;;
+  duo_inner) MATCH="iPhone Duo"; EXPECT=""; DISPLAY_ARG=(--display=3) ;;   # 2007x2853 or 2853x2007
   mac)      MATCH=""; EXPECT="" ;;
   *)        MATCH=${DEVICE_NAME:?Set DEVICE_NAME for a custom PREFIX}; EXPECT="" ;;
 esac
@@ -98,7 +103,7 @@ for entry in "${SCENE_ARRAY[@]}"; do
   sleep "$WAIT"
   # Capture to /tmp first: the simulator can't always write to iCloud Drive folders.
   tmp=$(mktemp -d)/shot.png
-  xcrun simctl io "$UDID" screenshot --type=png "$tmp" >/dev/null 2>&1
+  xcrun simctl io "$UDID" screenshot "${DISPLAY_ARG[@]}" --type=png "$tmp" >/dev/null
   mv -f "$tmp" "$file"; check "$file" "$scene"
 done
 echo "Files are in $OUT"
