@@ -23,6 +23,8 @@ struct BreakTransitionView: View {
     @State private var suggester = RecapSuggestionService()
     @State private var commitmentDraft = CommitmentQuickAddView.Draft()
     @FocusState private var recapFocused: Bool
+    /// Stays true through the moment a fold or unfold takes the focus away.
+    @State private var typingRecap = false
     @Environment(\.displayFold) private var fold
 
     /// Quick-tap answers to "What pulled you away?" (shown only when the
@@ -74,11 +76,23 @@ struct BreakTransitionView: View {
             }
             #endif
             recapFocused = true
+            typingRecap = true
             // Split around a fold, the editor isn't on screen yet and that request is dropped.
-            if fold != nil {
+            if fold != nil { refocusRecap() }
+        }
+        // Folding or unfolding rebuilds the editor, which puts the keyboard away. Bring it back
+        // if the recap was being typed.
+        .onChange(of: fold == nil) { _, _ in
+            if typingRecap { refocusRecap() }
+        }
+        .onChange(of: recapFocused) { _, focused in
+            if focused {
+                typingRecap = true
+            } else {
+                // Wait out a rebuild before taking it as done.
                 Task {
-                    try? await Task.sleep(for: .milliseconds(500))
-                    recapFocused = true
+                    try? await Task.sleep(for: .milliseconds(900))
+                    if !recapFocused { typingRecap = false }
                 }
             }
         }
@@ -458,6 +472,14 @@ struct BreakTransitionView: View {
     }
 
     // MARK: - Helpers
+
+    /// Asks for the keyboard again once the rebuilt editor is on screen.
+    private func refocusRecap() {
+        Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            recapFocused = true
+        }
+    }
 
     /// The chosen quick-tap reason plus any note, e.g. "Meeting — client call".
     /// Empty when the session wasn't ended early or nothing was entered.
