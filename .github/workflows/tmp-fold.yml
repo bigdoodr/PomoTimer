@@ -16,10 +16,15 @@ jobs:
         run: |
           set -o pipefail
           sed -i '' 's|return   // no keyboard over the form|if !ProcessInfo.processInfo.arguments.contains("-typing") { return }|' PomoTimer/Views/BreakTransitionView.swift
-          grep -c -- '"-typing"' PomoTimer/Views/BreakTransitionView.swift
+          python3 - <<'PY'
+          p='PomoTimer/Views/BreakTransitionView.swift'; s=open(p).read()
+          a='        .onChange(of: fold == nil) { _, _ in\n'; assert a in s
+          s=s.replace(a,'        .onChange(of: recapFocused, initial: true) { a, b in print("DIAG", Date().timeIntervalSince1970, "focus", a, b) }\n        .onChange(of: fold, initial: true) { a, b in print("DIAG", Date().timeIntervalSince1970, "fold", a as Any, b as Any) }\n        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("UIKeyboardDidShowNotification"))) { _ in print("DIAG", Date().timeIntervalSince1970, "keyboard shown") }\n        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("UIKeyboardDidHideNotification"))) { _ in print("DIAG", Date().timeIntervalSince1970, "keyboard hidden") }\n'+a)
+          open(p,'w').write(s)
+          PY
           U=$(xcrun simctl list devices available | grep -m1 'iPhone Duo (' | grep -oE '[0-9A-F-]{36}')
           echo "U=$U" >> $GITHUB_ENV
-          for d in "id=$U" "platform=macOS"; do
+          for d in "id=$U"; do
             xcodebuild -project PomoLedger.xcodeproj -scheme PomoLedger -configuration Debug -destination "$d" \
               -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build -quiet 2>&1 | tee -a build.log || { grep "error:" build.log | sort -u; exit 1; }
           done
@@ -40,19 +45,23 @@ jobs:
           shot() { # name scene [args]
             n=$1; s=$2; shift 2
             xcrun simctl terminate $U $B >/dev/null 2>&1 || true
-            xcrun simctl launch $U $B -screenshotScene $s "$@" >/dev/null; sleep 7
-            xcrun simctl io $U screenshot --display=3 --type=png $RUNNER_TEMP/s.png >/dev/null 2>&1
+            xcrun simctl launch --stdout=$RUNNER_TEMP/out.txt $U $B -screenshotScene $s "$@" >/dev/null; sleep 7
+            xcrun simctl io $U screenshot --display=3 --type=png $RUNNER_TEMP/s.png >/dev/null 2>&1 || true
+            grep DIAG $RUNNER_TEMP/out.txt | sed "s/^/$n /" >&2 || true
             echo "$n $(sips -g pixelWidth -g pixelHeight $RUNNER_TEMP/s.png | grep -o '[0-9]*$' | xargs)"
             sips -Z 1000 -s format jpeg $RUNNER_TEMP/s.png --out raw/$n.jpg >/dev/null
           }
           "$RUNNER_TEMP/duo-hinge" -d $U flat; sleep 3; shot flat_typing recap -typing
-          "$RUNNER_TEMP/duo-hinge" -d $U half; sleep 3; shot wide_typing recap -typing; shot wide_suggestions suggestions
+          "$RUNNER_TEMP/duo-hinge" -d $U half; sleep 6
+          grep DIAG $RUNNER_TEMP/out.txt | sed "s/^/folded-while-typing /"
+          xcrun simctl io $U screenshot --display=3 --type=png $RUNNER_TEMP/s.png >/dev/null 2>&1 || true
+          sips -Z 1000 -s format jpeg $RUNNER_TEMP/s.png --out raw/wide_foldedwhile.jpg >/dev/null
+          shot wide_typing recap -typing
           for i in 1 2 3 4; do
             xcrun devicectl device orientation set --device $U landscapeLeft || true; sleep 5
             shot tall_typing recap -typing | tee probe.txt
             read _ w h < probe.txt; [ "$h" -gt "$w" ] && break
           done
-          shot tall_suggestions suggestions
       - name: Images as text
         if: always()
         run: |
