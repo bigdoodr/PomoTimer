@@ -74,13 +74,14 @@ struct SetupView: View {
                         intentionField
                     }
                 } second: {
-                    scrollingList(spacing: 16) { workLists }
-                        .safeAreaInset(edge: .bottom, spacing: 0) {
-                            startButton
-                                .padding(.horizontal, 24)
-                                .padding(.vertical, 12)
-                                .frame(maxWidth: 520)
-                        }
+                    VStack(spacing: 0) {
+                        scrollingList(spacing: 16) { workLists }
+                            .clipped()
+                        startButton
+                            .padding(.horizontal, 24)
+                            .padding(.vertical, 12)
+                            .frame(maxWidth: 520)
+                    }
                 }
             } else {
                 scrollingList(spacing: 22) {

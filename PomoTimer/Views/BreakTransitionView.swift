@@ -74,6 +74,13 @@ struct BreakTransitionView: View {
             }
             #endif
             recapFocused = true
+            // Split around a fold, the editor isn't on screen yet and that request is dropped.
+            if fold != nil {
+                Task {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    recapFocused = true
+                }
+            }
         }
         .onDisappear { commitmentDraft.commit(to: vm.sessionStore) }
         .onChange(of: intentionAchieved) { _, achieved in
