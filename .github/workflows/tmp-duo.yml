@@ -5,27 +5,36 @@ on:
 permissions:
   contents: read
 jobs:
-  probe:
+  inner:
     runs-on: xcode-27
-    timeout-minutes: 10
-    steps:
-      - run: |
-          xcrun devicectl device simulate --help 2>&1 | sed -n '/OVERVIEW/,/USAGE/p;/SUBCOMMANDS/,$p'
-          for s in $(xcrun devicectl device simulate --help 2>&1 | sed -n '/SUBCOMMANDS/,$p' | grep -oE '^  [a-zA-Z-]+' ); do
-            echo "=== $s"; xcrun devicectl device simulate $s --help 2>&1 | grep -v '^  *-' | cut -c1-160 | head -60; done
-          xcrun simctl help boot | head -30
-          xcrun --find xcodebuild; ls "$(xcode-select -p)/usr/bin" | grep -i -E 'device|sim|hub|fold|hinge' || true
-  outer:
-    runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 45
+    env:
+      PREFIX: duo_inner
+      BUILD_ARGS: CODE_SIGNING_ALLOWED=NO
+      WAIT: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Capture
-        env:
-          PREFIX: duo_outer
-          BUILD_ARGS: CODE_SIGNING_ALLOWED=NO
-          WAIT: 10
+        with:
+          persist-credentials: false
+      - name: Unfold
+        run: |
+          curl -fsSLo duo-hinge.m https://raw.githubusercontent.com/tosbaha/duo-fold-control/6207cc897648959c3c2213ac3a2dcf38f6f9eb41/tools/duo-hinge.m
+          echo "771a6ef85afaa95ed2868b35c2966872e958e2675042edf940e396a411ffdb0c  duo-hinge.m" | shasum -a 256 -c
+          clang -fobjc-arc -framework Foundation -o "$RUNNER_TEMP/duo-hinge" duo-hinge.m
+          U=$(xcrun simctl list devices available | grep -m1 'iPhone Duo (' | grep -oE '[0-9A-F-]{36}')
+          echo "U=$U" >> $GITHUB_ENV
+          xcrun simctl boot $U; xcrun simctl bootstatus $U -b >/dev/null
+          export DEVELOPER_DIR=$(xcode-select -p)
+          "$RUNNER_TEMP/duo-hinge" -d $U flat; sleep 3
+          xcrun devicectl device orientation get --device $U || true
+      - name: Capture as it opens
         run: OUT=$PWD/raw zsh scripts/capture_screenshots.sh
+      - name: Capture turned
+        if: always()
+        run: |
+          xcrun devicectl device orientation set --device $U landscapeLeft; sleep 5
+          PREFIX=duo_inner OUT=$PWD/turned zsh scripts/capture_screenshots.sh
+          for f in turned/*.png; do mv "$f" "raw/turned_$(basename $f)"; done
       - name: Images as text
         if: always()
         run: |
