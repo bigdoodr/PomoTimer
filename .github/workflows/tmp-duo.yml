@@ -29,11 +29,18 @@ jobs:
           xcrun devicectl device orientation get --device $U || true
       - name: Capture as it opens
         run: OUT=$PWD/raw zsh scripts/capture_screenshots.sh
+      - name: Capture half open
+        if: always()
+        run: |
+          DEVELOPER_DIR=$(xcode-select -p) "$RUNNER_TEMP/duo-hinge" -d $U half; sleep 3
+          OUT=$PWD/half zsh scripts/capture_screenshots.sh
+          for f in half/*.png; do mv "$f" "raw/half_$(basename $f)"; done
+          DEVELOPER_DIR=$(xcode-select -p) "$RUNNER_TEMP/duo-hinge" -d $U flat; sleep 3
       - name: Capture turned
         if: always()
         run: |
           xcrun devicectl device orientation set --device $U landscapeLeft; sleep 5
-          PREFIX=duo_inner OUT=$PWD/turned zsh scripts/capture_screenshots.sh
+          SCENES="01:resume 05:week" OUT=$PWD/turned zsh scripts/capture_screenshots.sh
           for f in turned/*.png; do mv "$f" "raw/turned_$(basename $f)"; done
       - name: Images as text
         if: always()
