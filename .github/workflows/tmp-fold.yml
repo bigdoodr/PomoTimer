@@ -1,0 +1,57 @@
+name: tmp-fold
+on:
+  push:
+    branches: [claude/project-thread-ubt399]
+permissions:
+  contents: read
+jobs:
+  fold:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          set -o pipefail
+          sed -i '' 's|return   // no keyboard over the form|if !ProcessInfo.processInfo.arguments.contains("-typing") { return }|' PomoTimer/Views/BreakTransitionView.swift
+          U=$(xcrun simctl list devices available | grep -m1 'iPhone Duo (' | grep -oE '[0-9A-F-]{36}')
+          echo "U=$U" >> $GITHUB_ENV
+          for d in "id=$U" "platform=macOS"; do
+            xcodebuild -project PomoLedger.xcodeproj -scheme PomoLedger -configuration Debug -destination "$d" \
+              -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build -quiet 2>&1 | tee -a build.log || { grep "error:" build.log | sort -u; exit 1; }
+          done
+      - name: Unfold
+        run: |
+          curl -fsSLo duo-hinge.m https://raw.githubusercontent.com/tosbaha/duo-fold-control/6207cc897648959c3c2213ac3a2dcf38f6f9eb41/tools/duo-hinge.m
+          echo "771a6ef85afaa95ed2868b35c2966872e958e2675042edf940e396a411ffdb0c  duo-hinge.m" | shasum -a 256 -c
+          clang -fobjc-arc -framework Foundation -o "$RUNNER_TEMP/duo-hinge" duo-hinge.m
+          xcrun simctl boot $U; xcrun simctl bootstatus $U -b >/dev/null
+          xcrun simctl install $U "$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/PomoLedger.app"
+          xcrun simctl ui $U appearance light
+      - name: Capture
+        run: |
+          export DEVELOPER_DIR=$(xcode-select -p); mkdir raw; B=rocks.scruggsfam.PomoLedger
+          shot() { # name scene [args]
+            n=$1; s=$2; shift 2
+            xcrun simctl terminate $U $B >/dev/null 2>&1 || true
+            xcrun simctl launch $U $B -screenshotScene $s "$@" >/dev/null; sleep 7
+            xcrun simctl io $U screenshot --display=3 --type=png $RUNNER_TEMP/s.png >/dev/null 2>&1
+            echo "$n $(sips -g pixelWidth -g pixelHeight $RUNNER_TEMP/s.png | grep -o '[0-9]*$' | xargs)"
+            sips -Z 1000 -s format jpeg $RUNNER_TEMP/s.png --out raw/$n.jpg >/dev/null
+          }
+          all() { for s in resume suggestions focus recap pause next summary; do shot $1_$s $s; done; shot $1_typing recap -typing; }
+          "$RUNNER_TEMP/duo-hinge" -d $U flat; sleep 3; shot flat_resume resume; shot flat_recap recap
+          "$RUNNER_TEMP/duo-hinge" -d $U half; sleep 3; all wide
+          for i in 1 2 3 4; do
+            xcrun devicectl device orientation set --device $U landscapeLeft || true; sleep 5
+            shot probe focus | tee probe.txt
+            read _ w h < probe.txt; [ "$h" -gt "$w" ] && break
+          done
+          rm -f raw/probe.jpg; all tall
+      - name: Images as text
+        if: always()
+        run: |
+          set +x
+          for f in raw/*.jpg; do echo "@@IMG $(basename $f)"; base64 -i "$f" | fold -w 4000 | sed 's/^/@@/'; echo; echo "@@END"; done
