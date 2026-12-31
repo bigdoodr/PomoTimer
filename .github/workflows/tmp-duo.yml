@@ -5,36 +5,27 @@ on:
 permissions:
   contents: read
 jobs:
-  duo:
+  probe:
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 10
+    steps:
+      - run: |
+          xcrun devicectl device simulate --help 2>&1 | sed -n '/OVERVIEW/,/USAGE/p;/SUBCOMMANDS/,$p'
+          for s in $(xcrun devicectl device simulate --help 2>&1 | sed -n '/SUBCOMMANDS/,$p' | grep -oE '^  [a-zA-Z-]+' ); do
+            echo "=== $s"; xcrun devicectl device simulate $s --help 2>&1 | grep -v '^  *-' | cut -c1-160 | head -60; done
+          xcrun simctl help boot | head -30
+          xcrun --find xcodebuild; ls "$(xcode-select -p)/usr/bin" | grep -i -E 'device|sim|hub|fold|hinge' || true
+  outer:
+    runs-on: xcode-27
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Probe
-        run: |
-          xcodebuild -version; xcrun simctl list devices available | grep -i duo
-          U=$(xcrun simctl list devices available | grep -i 'iPhone Duo' | grep -oE '[0-9A-F-]{36}' | head -1)
-          echo "U=$U" >> $GITHUB_ENV
-          xcrun simctl boot $U; xcrun simctl bootstatus $U -b >/dev/null
-          echo "--- io"; xcrun simctl io $U enumerate || true
-          echo "--- io help"; xcrun simctl io 2>&1 | head -60 || true
-          echo "--- ui help"; xcrun simctl ui 2>&1 | head -60 || true
-          echo "--- simctl"; xcrun simctl help 2>&1 | head -80 || true
-          echo "--- devicectl"; xcrun devicectl device --help 2>&1 || true
-          xcrun devicectl device orientation --help 2>&1 || true
-          for s in posture fold hinge; do echo "--- $s"; xcrun devicectl device $s --help 2>&1 | head -40 || true; done
       - name: Capture
         env:
           PREFIX: duo_outer
-          DEVICE_NAME: iPhone Duo
           BUILD_ARGS: CODE_SIGNING_ALLOWED=NO
           WAIT: 10
         run: OUT=$PWD/raw zsh scripts/capture_screenshots.sh
-      - name: Every display, last scene
-        if: always()
-        run: |
-          for d in 1 2 3; do xcrun simctl io $U screenshot --display=$d --type=png raw/display$d.png || true; done
-          sips -g pixelWidth -g pixelHeight raw/*.png
       - name: Images as text
         if: always()
         run: |
