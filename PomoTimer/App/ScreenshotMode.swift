@@ -179,29 +179,23 @@ enum ScreenshotMode {
     }
 
     #if os(macOS)
-    /// Saves the front window (or the sheet on it) as a PNG at three times its
-    /// point size, so Mac captures are sharp whatever display the Mac has and
-    /// need no Screen Recording permission. The path is printed for the script.
-    static func captureWindow() async {
-        try? await Task.sleep(for: .seconds(4))
+    /// Brings the window forward, tall enough to show the scene, and prints its
+    /// number (or that of the sheet on it) for the script's `screencapture -l`.
+    static func presentWindow() async {
+        try? await Task.sleep(for: .seconds(1.5))
         guard let window = NSApp.windows.first(where: { $0.isVisible && !($0 is NSPanel) }) else { return }
+        if scene != .focus, let visible = (window.screen ?? NSScreen.main)?.visibleFrame {
+            let size = NSSize(width: 480, height: min(900, visible.height))
+            window.setFrame(NSRect(
+                x: visible.midX - size.width / 2, y: visible.midY - size.height / 2,
+                width: size.width, height: size.height
+            ), display: true)
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
         window.makeFirstResponder(nil)
-        let target = window.attachedSheet ?? window
-        guard let view = target.contentView?.superview ?? target.contentView else { return }
-        let scale = 3
-        let size = view.bounds.size
-        guard let rep = NSBitmapImageRep(
-            bitmapDataPlanes: nil,
-            pixelsWide: Int(size.width) * scale, pixelsHigh: Int(size.height) * scale,
-            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
-        ) else { return }
-        rep.size = size
-        view.cacheDisplay(in: view.bounds, to: rep)
-        let url = directory.appendingPathComponent("window.png")
-        try? rep.representation(using: .png, properties: [:])?.write(to: url)
-        print("POMOLEDGER_CAPTURE=\(url.path)")
-        print("POMOLEDGER_WINDOW=\(target.windowNumber)")
+        try? await Task.sleep(for: .seconds(2.5))
+        print("POMOLEDGER_WINDOW=\((window.attachedSheet ?? window).windowNumber)")
         fflush(stdout)
     }
     #endif

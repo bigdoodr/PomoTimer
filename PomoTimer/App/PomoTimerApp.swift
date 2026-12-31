@@ -50,7 +50,7 @@ struct PomoTimerApp: App {
                     if let scene = ScreenshotMode.scene {
                         vm.showScreenshotScene(scene)
                         #if os(macOS)
-                        await ScreenshotMode.captureWindow()
+                        await ScreenshotMode.presentWindow()
                         #endif
                         return
                     }

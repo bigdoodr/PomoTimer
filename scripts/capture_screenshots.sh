@@ -10,6 +10,8 @@
 #   Mac:          PREFIX=mac zsh scripts/capture_screenshots.sh
 #   Some scenes:  SCENES="01:resume 04:recap" zsh scripts/capture_screenshots.sh
 #   Other device: DEVICE_NAME="iPhone 17 Pro Max" zsh scripts/capture_screenshots.sh
+# Mac captures need a Retina display, and the first run asks for Screen Recording permission for
+# your terminal app.
 # Scenes: resume, suggestions, focus, recap, week, summary, and hyperfocus (Mac only).
 set -euo pipefail
 
@@ -54,21 +56,20 @@ if [[ "$PREFIX" == mac ]]; then
     num=${entry%%:*}; scene=${entry#*:}
     file="$OUT/mac_${num}_${scene}.png"
     log=$(mktemp)
-    "$DD/Build/Products/Debug/PomoLedger.app/Contents/MacOS/PomoLedger" \
-      -screenshotScene "$scene" -ApplePersistenceIgnoreState YES > "$log" 2>/dev/null &
-    pid=$!
-    shot=""
+    open -n -F --stdout "$log" "$DD/Build/Products/Debug/PomoLedger.app" --args -screenshotScene "$scene"
+    window=""
     for _ in {1..60}; do
-      shot=$(sed -n 's/^POMOLEDGER_CAPTURE=//p' "$log")
-      [[ -n "$shot" ]] && break
+      window=$(sed -n 's/^POMOLEDGER_WINDOW=//p' "$log")
+      [[ -n "$window" ]] && break
       sleep 0.5
     done
-    if [[ -n "$shot" ]]; then
-      cp "$shot" "$file"; check "$file" "$scene"
+    if [[ -n "$window" ]]; then
+      screencapture -x -o -l "$window" "$file" && check "$file" "$scene"
     else
-      echo "$scene: the app didn't report a capture"
+      echo "$scene: the app didn't report its window"
     fi
-    kill $pid 2>/dev/null || true; wait $pid 2>/dev/null || true
+    pkill -f "PomoLedger -screenshotScene $scene" || true   # only the copy started above
+    sleep 1
   done
   exit 0
 fi
